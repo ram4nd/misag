@@ -515,6 +515,8 @@ export function createTabs(opts: TabsOptions): Tabs {
     let shift = 0;
 
     const move = (e: MouseEvent) => {
+      // Let go outside the window, or another program took focus, so the mouseup went elsewhere.
+      if (!(e.buttons & 1)) return up();
       if (!tab && Math.abs(e.clientX - down.clientX) < DRAG_THRESHOLD) return;
       // Re-rendered or closed meanwhile: the drag ends where it is.
       if (startTab !== tabOf(s)) return up();
@@ -541,6 +543,7 @@ export function createTabs(opts: TabsOptions): Tabs {
     const up = () => {
       document.removeEventListener("mousemove", move);
       document.removeEventListener("mouseup", up);
+      window.removeEventListener("blur", up);
       if (!tab) return;
       const dropped = tab;
       draggedTab = null;
@@ -556,6 +559,7 @@ export function createTabs(opts: TabsOptions): Tabs {
     };
     document.addEventListener("mousemove", move);
     document.addEventListener("mouseup", up);
+    window.addEventListener("blur", up);
   }
 
   /** Which icon the tab shows: a loader while Claude works in it, Claude's while Claude runs in it, else a terminal. */

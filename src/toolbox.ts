@@ -119,6 +119,8 @@ export function setupToolboxes(sidebar: HTMLElement, onToggle: (box: HTMLElement
     let shift = 0;
 
     const move = (e: MouseEvent) => {
+      // Let go outside the window, or another program took focus, so the mouseup went elsewhere.
+      if (!(e.buttons & 1)) return up();
       if (!dragging && Math.abs(e.clientY - startY) < DRAG_THRESHOLD) return;
       if (!dragging) {
         dragging = true;
@@ -144,6 +146,7 @@ export function setupToolboxes(sidebar: HTMLElement, onToggle: (box: HTMLElement
     const up = () => {
       document.removeEventListener("mousemove", move);
       document.removeEventListener("mouseup", up);
+      window.removeEventListener("blur", up);
       if (!dragging) return;
       dragged = null;
       // Settles into its place from where it was let go.
@@ -159,6 +162,7 @@ export function setupToolboxes(sidebar: HTMLElement, onToggle: (box: HTMLElement
     };
     document.addEventListener("mousemove", move);
     document.addEventListener("mouseup", up);
+    window.addEventListener("blur", up);
   }
 
   restoreOrder();

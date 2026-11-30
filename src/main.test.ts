@@ -5890,8 +5890,9 @@ describe("session history", () => {
 });
 
 describe("tab order", () => {
-  const mouse = (target: EventTarget, type: string, clientX: number) =>
-    target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+  // The left button is held from mousedown until mouseup, as a real drag reports it.
+  const mouse = (target: EventTarget, type: string, clientX: number, buttons = type === "mouseup" ? 0 : 1) =>
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, buttons, clientX }));
 
   beforeEach(() => {
     // Each tab is 100px wide, side by side in its current order from 0.
@@ -5990,6 +5991,44 @@ describe("tab order", () => {
     expect(tabs().some((t) => t.classList.contains("dragging"))).toBe(false);
   });
 
+  test("a drag ends where it is when the window loses focus or the mouseup goes elsewhere", async () => {
+    await startApp();
+    for (let i = 0; i < 3; i++) await clickTerminal();
+    // Another program takes focus mid-drag, so the mouseup never comes.
+    mouse(tabs()[0].querySelector(".name")!, "mousedown", 10);
+    mouse(document, "mousemove", 20);
+    mouse(document, "mousemove", 160);
+    expect(tabNames().slice(0, 3)).toEqual(["shell 2", "shell 1", "shell 3"]);
+    window.dispatchEvent(new Event("blur"));
+    expect(document.body.classList.contains("dragging-tab")).toBe(false);
+    expect(tabs()[1].classList.contains("dragging")).toBe(false);
+    expect(tabs()[1].style.transform).toBe("");
+    mouse(document, "mousemove", 290);
+    expect(tabNames()[1]).toBe("shell 1");
+    // Let go outside the window: the next move comes with no button held.
+    mouse(tabs()[1].querySelector(".name")!, "mousedown", 110);
+    mouse(document, "mousemove", 120);
+    expect(document.body.classList.contains("dragging-tab")).toBe(true);
+    mouse(document, "mousemove", 290, 0);
+    expect(document.body.classList.contains("dragging-tab")).toBe(false);
+    expect(tabNames()[1]).toBe("shell 1");
+    // The order where each drag ended is saved.
+    await win.closeRequested!();
+    expect(lastSaved()!.tabs.map((t) => t.name).slice(0, 3)).toEqual(["shell 2", "shell 1", "shell 3"]);
+  });
+
+  test("losing focus before a tab has moved far enough leaves it in place and clickable", async () => {
+    await startApp();
+    for (let i = 0; i < 2; i++) await clickTerminal();
+    mouse(tabs()[0].querySelector(".name")!, "mousedown", 10);
+    window.dispatchEvent(new Event("blur"));
+    mouse(document, "mousemove", 190);
+    expect(document.body.classList.contains("dragging-tab")).toBe(false);
+    expect(tabNames().slice(0, 2)).toEqual(["shell 1", "shell 2"]);
+    tabs()[0].click();
+    expect(tabs()[0].classList.contains("active")).toBe(true);
+  });
+
   test("pressing the close button or a short click does not move the tab", async () => {
     await startApp();
     for (let i = 0; i < 2; i++) await clickTerminal();
@@ -6008,8 +6047,9 @@ describe("tab order", () => {
 describe("toolbox order", () => {
   const order = () => [...document.querySelectorAll<HTMLElement>("#sidebar .toolbox")].map((b) => b.id);
   const header = (id: string) => document.querySelector<HTMLElement>(`#${id} header .toggle`)!;
-  const mouse = (target: EventTarget, type: string, clientY: number) =>
-    target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientY }));
+  // The left button is held from mousedown until mouseup, as a real drag reports it.
+  const mouse = (target: EventTarget, type: string, clientY: number, buttons = type === "mouseup" ? 0 : 1) =>
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, buttons, clientY }));
 
   beforeEach(() => {
     // Each toolbox is 100px tall, stacked in its current order from the sidebar's top at 0.
@@ -6087,6 +6127,30 @@ describe("toolbox order", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
     header("flows-box").click();
     expect(document.querySelector("#flows-box")!.classList.contains("collapsed")).toBe(true);
+  });
+
+  test("a drag ends where it is when the window loses focus or the mouseup goes elsewhere", async () => {
+    await startApp();
+    const box = () => document.querySelector<HTMLElement>("#history-box")!;
+    // Another program takes focus mid-drag, so the mouseup never comes.
+    mouse(header("history-box"), "mousedown", 210);
+    mouse(document, "mousemove", 212);
+    mouse(document, "mousemove", 110);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    window.dispatchEvent(new Event("blur"));
+    expect(document.body.classList.contains("dragging-toolbox")).toBe(false);
+    expect(box().classList.contains("dragging")).toBe(false);
+    expect(box().style.transform).toBe("");
+    expect(JSON.parse(localStorage.getItem("misag.toolboxOrder")!)).toEqual(["workspace-box", "history-box", "flows-box"]);
+    mouse(document, "mousemove", 10);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    // Let go outside the window: the next move comes with no button held.
+    mouse(header("history-box"), "mousedown", 110);
+    mouse(document, "mousemove", 125);
+    expect(document.body.classList.contains("dragging-toolbox")).toBe(true);
+    mouse(document, "mousemove", 10, 0);
+    expect(document.body.classList.contains("dragging-toolbox")).toBe(false);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
   });
 
   test("a click without a drag still collapses", async () => {
