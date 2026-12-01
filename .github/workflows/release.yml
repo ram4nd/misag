@@ -43,6 +43,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          # The whole history and tags, so the release notes can list the commits since the last tag.
+          fetch-depth: 0
 
       # Needs the checkout above, since it is a local action.
       - uses: ./.github/actions/setup
@@ -94,6 +96,24 @@ jobs:
             [ -n "${!name}" ] || { echo "::error::The $name secret is empty, so the app would not be signed and notarized"; exit 1; }
           done
 
+      # The release description lists the commits since the previous version tag, less
+      # the version bumps.
+      - name: Write the release notes
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          range=${prev:+$prev..}$GITHUB_REF_NAME
+          {
+            echo 'RELEASE_BODY<<RELEASE_BODY_END'
+            echo "Changes${prev:+ since $prev}:"
+            echo
+            git log --no-merges --format='- %s' "$range" | grep -v '^- Set the version to' || true
+            echo
+            echo 'Download the installer for your platform from the assets below.'
+            echo 'RELEASE_BODY_END'
+          } >> "$GITHUB_ENV"
+
       # Two copies of the build step, signed and unsigned, because the bundler reads a
       # set but empty APPLE_* variable as given (an empty APPLE_SIGNING_IDENTITY
       # replaces the ad-hoc "-" identity in tauri.conf.json and codesign fails), so the
@@ -114,7 +134,7 @@ jobs:
         with: &tauri-with
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: ${{ github.ref_type == 'tag' && format('Mischief of Agents {0}', github.ref_name) || '' }}
-          releaseBody: Download the installer for your platform from the assets below.
+          releaseBody: ${{ env.RELEASE_BODY || 'Download the installer for your platform from the assets below.' }}
           releaseDraft: true
           prerelease: false
           # Names say which computer each installer is for, such as an M-series Mac.
