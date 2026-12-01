@@ -5889,6 +5889,22 @@ describe("session history", () => {
   });
 });
 
+/**
+ * Counts the elements moved with before() and after() from now on, and stops a drag that
+ * keeps moving them (it would hang the test) by throwing from the 50th move.
+ */
+function countMoves() {
+  let n = 0;
+  for (const name of ["before", "after"] as const) {
+    const real = HTMLElement.prototype[name];
+    vi.spyOn(HTMLElement.prototype, name).mockImplementation(function (this: HTMLElement, ...nodes) {
+      if (++n >= 50) throw new Error("it keeps moving");
+      return real.apply(this, nodes);
+    });
+  }
+  return () => n;
+}
+
 describe("tab order", () => {
   // The left button is held from mousedown until mouseup, as a real drag reports it.
   const mouse = (target: EventTarget, type: string, clientX: number, buttons = type === "mouseup" ? 0 : 1) =>
@@ -6017,6 +6033,36 @@ describe("tab order", () => {
     expect(lastSaved()!.tabs.map((t) => t.name).slice(0, 3)).toEqual(["shell 2", "shell 1", "shell 3"]);
   });
 
+  test("with rounded tab widths a drag neither hangs nor flips the tab between two places", async () => {
+    // Shrunk tabs 47.5px wide, as offsetLeft and offsetWidth round them: at 0, 48, 95 and 143, each 48 wide.
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return Math.round(Math.max(tabs().indexOf(this), 0) * 47.5);
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(48);
+    await startApp();
+    for (let i = 0; i < 4; i++) await clickTerminal();
+    const moves = countMoves();
+    // Grabbed 10px into the third tab (at 95), so its left edge is 10px left of the mouse.
+    mouse(tabs()[2].querySelector(".name")!, "mousedown", 105);
+    mouse(document, "mousemove", 100);
+    // Left edge at 71.5: just left of the second tab's middle (48 + 24), and once moved
+    // there its right edge (119.5) would be just right of the middle of the tab after it
+    // (95 + 24). Within rounding of both, so it stays put rather than swapping back and forth.
+    mouse(document, "mousemove", 81.5);
+    expect(tabNames().slice(0, 4)).toEqual(["shell 1", "shell 2", "shell 3", "shell 4"]);
+    // Clearly past the second tab's middle (left edge at 65): it moves there, once.
+    mouse(document, "mousemove", 75);
+    expect(tabNames().slice(0, 4)).toEqual(["shell 1", "shell 3", "shell 2", "shell 4"]);
+    // Back at 71.5, again and again: it stays there rather than moving back to the right.
+    for (let i = 0; i < 3; i++) mouse(document, "mousemove", 81.5);
+    expect(tabNames().slice(0, 4)).toEqual(["shell 1", "shell 3", "shell 2", "shell 4"]);
+    // Past both tabs to its right in one move (left edge at 160): it moves past both.
+    mouse(document, "mousemove", 170);
+    mouse(document, "mouseup", 170);
+    expect(tabNames().slice(0, 4)).toEqual(["shell 1", "shell 2", "shell 4", "shell 3"]);
+    expect(moves()).toBe(3);
+  });
+
   test("losing focus before a tab has moved far enough leaves it in place and clickable", async () => {
     await startApp();
     for (let i = 0; i < 2; i++) await clickTerminal();
@@ -6087,6 +6133,32 @@ describe("toolbox order", () => {
     // A fresh app on a fresh page.
     await startApp();
     expect(order()).toEqual(["history-box", "flows-box", "workspace-box"]);
+  });
+
+  test("with rounded toolbox heights a drag neither hangs nor flips the toolbox between two places", async () => {
+    // Toolboxes 47.5px tall, as offsetTop and offsetHeight round them: at 0, 48 and 95, each 48 tall.
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return Math.round(Math.max([...document.querySelectorAll("#sidebar .toolbox")].indexOf(this), 0) * 47.5);
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(48);
+    await startApp();
+    const moves = countMoves();
+    // Grabbed 10px into the last toolbox (at 95), so its top is 10px above the mouse.
+    mouse(header("history-box"), "mousedown", 105);
+    mouse(document, "mousemove", 100);
+    // Top at 71.5: just above the middle of the one before (48 + 24), and once moved there
+    // its bottom (119.5) would be just below the middle of the one after it (95 + 24).
+    mouse(document, "mousemove", 81.5);
+    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    // Clearly above that middle (top at 65): it moves up, once.
+    mouse(document, "mousemove", 75);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    for (let i = 0; i < 3; i++) mouse(document, "mousemove", 81.5);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    mouse(document, "mousemove", 10);
+    mouse(document, "mouseup", 10);
+    expect(order()).toEqual(["history-box", "workspace-box", "flows-box"]);
+    expect(moves()).toBe(2);
   });
 
   test("Alt+Up and Alt+Down on a header move its toolbox, and the order is remembered", async () => {

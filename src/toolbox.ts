@@ -28,6 +28,13 @@ export function forget(key: string) {
 const ORDER_KEY = "misag.toolboxOrder";
 /** How far (px) the mouse must move with a header (or a tab) held down before it drags it. */
 export const DRAG_THRESHOLD = 4;
+/**
+ * How far (px) past the middle of a neighbour a dragged tab or toolbox must reach to swap with
+ * it. offsetLeft, offsetWidth, offsetTop and offsetHeight are rounded, so without this margin a
+ * spot can count as past the neighbours on both sides, and the dragged one would swap back and
+ * forth between two places on every mouse move.
+ */
+export const SWAP_MARGIN = 2;
 /** How long toolboxes take to slide into place while one is dragged, and the dragged one after it is dropped. */
 const SLIDE_MS = 180;
 const EASING = "cubic-bezier(.2, 0, 0, 1)";
@@ -132,13 +139,17 @@ export function setupToolboxes(sidebar: HTMLElement, onToggle: (box: HTMLElement
       e.preventDefault();
       const top = e.clientY - sidebar.getBoundingClientRect().top + sidebar.scrollTop - grab;
       const bottom = top + box.offsetHeight;
-      for (;;) {
+      // Moving one way only is sure to end, even if rounding left a spot past both neighbours.
+      const pastPrev = () => {
         const prev = prevBox(box) as HTMLElement | null;
+        return !!prev && top < place(prev) + prev.offsetHeight / 2 - SWAP_MARGIN;
+      };
+      const pastNext = () => {
         const next = nextBox(box) as HTMLElement | null;
-        if (prev && top < place(prev) + prev.offsetHeight / 2) reorder(box, prev);
-        else if (next && bottom > place(next) + next.offsetHeight / 2) reorder(box, nextBox(next));
-        else break;
-      }
+        return !!next && bottom > place(next) + next.offsetHeight / 2 + SWAP_MARGIN;
+      };
+      if (pastPrev()) while (pastPrev()) reorder(box, prevBox(box));
+      else while (pastNext()) reorder(box, nextBox(nextBox(box)!));
       shift = top - place(box);
       box.style.transform = `translateY(${shift}px)`;
     };

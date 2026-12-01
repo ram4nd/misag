@@ -7,7 +7,7 @@ import type { RunController } from "./runController";
 import { HOOK_REPORT_DELAY_MS, liveCwds, type TabPoller } from "./tabPoller";
 import { BUSY_TITLE, cancelFinish, noteFinish, resetFinish, showsBusy, tabLabel, tabTitle, type Session } from "./tabState";
 import { createView, handleMouse } from "./terminalView";
-import { DRAG_THRESHOLD, slide } from "./toolbox";
+import { DRAG_THRESHOLD, SWAP_MARGIN, slide } from "./toolbox";
 
 export interface SpawnOptions {
   run: TabKind;
@@ -528,14 +528,20 @@ export function createTabs(opts: TabsOptions): Tabs {
       }
       e.preventDefault();
       const left = e.clientX - grab;
-      for (;;) {
+      // Moving one way only is sure to end: offsetLeft and offsetWidth are rounded, so without
+      // SWAP_MARGIN a spot could count as past the tabs on both sides, and swapping back and
+      // forth there in one loop froze the window.
+      const pastPrev = () => {
+        const prev = bar.children[sessions.indexOf(s) - 1] as HTMLElement | undefined;
+        return !!prev && left < prev.offsetLeft + prev.offsetWidth / 2 - SWAP_MARGIN;
+      };
+      const pastNext = () => {
         const i = sessions.indexOf(s);
-        const prev = bar.children[i - 1] as HTMLElement | undefined;
         const next = i + 1 < sessions.length ? (bar.children[i + 1] as HTMLElement) : undefined;
-        if (prev && left < prev.offsetLeft + prev.offsetWidth / 2) moveTab(s, i - 1);
-        else if (next && left + tab.offsetWidth > next.offsetLeft + next.offsetWidth / 2) moveTab(s, i + 1);
-        else break;
-      }
+        return !!next && left + tab!.offsetWidth > next.offsetLeft + next.offsetWidth / 2 + SWAP_MARGIN;
+      };
+      if (pastPrev()) while (pastPrev()) moveTab(s, sessions.indexOf(s) - 1);
+      else while (pastNext()) moveTab(s, sessions.indexOf(s) + 1);
       shift = left - tab.offsetLeft;
       tab.style.transform = `translateX(${shift}px)`;
     };
