@@ -6,6 +6,10 @@ inputs:
     description: Comma-separated Rust components to install as well, such as clippy.
     required: false
     default: ''
+  rust-targets:
+    description: Comma-separated Rust targets to install besides the host's, such as x86_64-apple-darwin.
+    required: false
+    default: ''
   extra-apt-packages:
     description: Space-separated Linux packages to install besides the build libraries, such as the bundlers' tools.
     required: false
@@ -31,10 +35,13 @@ runs:
         # lints fail the job).
         toolchain: stable
         components: ${{ inputs.rust-components }}
+        targets: ${{ inputs.rust-targets }}
 
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       with:
         workspaces: src-tauri
+        # Keeps a cross-compiling job's cache apart from a native one on the same runner.
+        key: ${{ inputs.rust-targets }}
 
     - name: Install Linux dependencies
       if: runner.os == 'Linux'

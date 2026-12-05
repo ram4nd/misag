@@ -39,7 +39,7 @@ Built with Tauri 2, a Rust PTY backend (`portable-pty`), wterm and SQLite.
 
 ## Install
 
-Each GitHub Release has a Linux `.deb` and AppImage, an Apple Silicon macOS `.dmg` (signed and notarized) and a Windows `.msi` (tabs run PowerShell, version 7 when installed). You need [Claude Code](https://claude.com/claude-code) on your login shell's `PATH` for Claude tabs and flows.
+Each GitHub Release has a Linux `.deb` and AppImage, Apple Silicon and Intel macOS `.dmg`s (signed and notarized) and a Windows `.msi` (tabs run PowerShell, version 7 when installed). You need [Claude Code](https://claude.com/claude-code) on your login shell's `PATH` for Claude tabs and flows.
 
 ### From source
 

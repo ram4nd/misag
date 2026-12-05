@@ -26,6 +26,13 @@ jobs:
           - platform: macos-latest
             args: '--bundles app,dmg'
             os: macOS_Apple-Silicon
+            bundle-dir: src-tauri/target/release/bundle
+          # Intel Macs, such as ones on macOS Sonoma, cross-compiled on the Apple Silicon runner.
+          - platform: macos-latest
+            args: '--target x86_64-apple-darwin --bundles app,dmg'
+            os: macOS_Intel
+            rust-targets: x86_64-apple-darwin
+            bundle-dir: src-tauri/target/x86_64-apple-darwin/release/bundle
           - platform: windows-latest
             args: '--bundles msi'
             os: Windows_x64
@@ -51,6 +58,7 @@ jobs:
         with:
           # The AppImage bundler needs these.
           extra-apt-packages: patchelf xdg-utils
+          rust-targets: ${{ matrix.rust-targets }}
 
       - name: Check that the tag matches the app's version
         if: github.ref_type == 'tag'
@@ -152,8 +160,10 @@ jobs:
       - name: Check that the app is signed and notarized
         if: env.MISAG_SIGN_MACOS == 'true'
         shell: bash
+        env:
+          BUNDLE_DIR: ${{ matrix.bundle-dir }}
         run: |
-          app="src-tauri/target/release/bundle/macos/Mischief of Agents.app"
+          app="$BUNDLE_DIR/macos/Mischief of Agents.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"
