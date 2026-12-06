@@ -875,6 +875,12 @@ pub fn fs_list(dir: String) -> Result<crate::files::Listing, CommandError> {
     Ok(crate::files::list(&dir)?)
 }
 
+/// The newest `limit` commits of the git repository `dir` is in, for the Git box.
+#[tauri::command(async)]
+pub fn git_log(dir: String, limit: usize) -> Result<crate::git::Log, CommandError> {
+    Ok(crate::git::log(&dir, limit)?)
+}
+
 /// The pinned conversations Claude saved, then the newest `limit` others, for the
 /// Session history box. Pins whose transcript is gone are dropped.
 #[tauri::command(async)]

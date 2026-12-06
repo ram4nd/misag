@@ -7,6 +7,7 @@ import { createTree, type Listing } from "./tree";
 import { createFlows } from "./flows";
 import { createRunController } from "./runController";
 import { createHistory, type Page as HistoryPage, type Past } from "./history";
+import { createGitLog, type Log as GitLog } from "./gitLog";
 import { primeAudio } from "./sounds";
 import { setupToolboxes } from "./toolbox";
 import { errorText, type StoreReport } from "./ipcTypes";
@@ -17,11 +18,13 @@ import { createSidebar } from "./sidebar";
 import { createLayoutStore } from "./layoutStore";
 import { claudeLive, createTabPoller, TAB_POLL_MS } from "./tabPoller";
 import { createTabs } from "./tabs";
-import { claudeWorking, waitsInBackground, type Session } from "./tabState";
+import { claudeWorking, tabDir, waitsInBackground, type Session } from "./tabState";
 import { createPathTyping } from "./pathDrops";
 
 /** How often the Session history box, while it can be seen, reads the saved Claude sessions again, as Claude adds to them. */
 const HISTORY_POLL_MS = 10_000;
+/** How often the Git box, while it can be seen, reads the commits again, as they are made in its folder. */
+const GIT_POLL_MS = 10_000;
 /** How often the backend's saving, session hook, wrapper and CLI shim status is read again. */
 const STORE_POLL_MS = 30_000;
 
@@ -195,6 +198,7 @@ function build(lifetime: AbortController): () => void {
   $("#toggle-sidebar").onclick = () => {
     sidebar.setCollapsed(!sidebar.collapsed());
     reloadHistoryIfShown();
+    reloadGitIfShown();
     tabs.focusActive();
   };
 
@@ -239,6 +243,11 @@ function build(lifetime: AbortController): () => void {
     showTerminal: () => tabs.showTerminal(),
     loadSettings: (p) => settings.loadInto(p),
   });
+  /** A tab was shown, closed or moved to another folder: the boxes that follow the tabs catch up. */
+  const showActiveChange = () => {
+    sessionHistory.redraw();
+    if (gitShown()) gitLog.follow();
+  };
   const tabs = createTabs({
     signal,
     bar: tabsEl,
@@ -250,14 +259,14 @@ function build(lifetime: AbortController): () => void {
     checks: () => poller.checks(),
     watchHookReport: (s, since, startNo) => poller.watchHookReport(s, since, startNo),
     scheduleSave: () => layout.schedule(),
-    showHistory: () => sessionHistory.redraw(),
+    showHistory: showActiveChange,
   });
   const poller = createTabPoller({
     signal,
     notices,
     tabs: () => tabs.list,
     updateTab: tabs.updateTab,
-    showHistory: () => sessionHistory.redraw(),
+    showHistory: showActiveChange,
     scheduleSave: () => layout.schedule(),
     playFinish: settings.playFinish,
   });
@@ -331,8 +340,26 @@ function build(lifetime: AbortController): () => void {
       }
     },
   });
+  const gitBox = $<HTMLElement>("#git-box");
+  /** Whether the Git box can be seen: open, with the sidebar shown, in a visible window. */
+  const gitShown = () => !gitBox.classList.contains("collapsed") && !sidebar.collapsed() && !document.hidden;
+  const reloadGitIfShown = () => {
+    if (gitShown()) void gitLog.reload();
+  };
+  const gitLog = createGitLog({
+    box: gitBox,
+    dir: () => {
+      const s = tabs.active();
+      return s ? tabDir(s) : undefined;
+    },
+    list: (dir, limit) => invoke<GitLog>("git_log", { dir, limit }),
+    errorText,
+    folderLabel: (path) => folderLabel(path, home),
+  });
+  gitBox.querySelector<HTMLButtonElement>(".refresh")!.onclick = () => void gitLog.reload();
   const toolboxes = setupToolboxes(sidebarEl, (box) => {
     if (box === historyBox) reloadHistoryIfShown();
+    if (box === gitBox) reloadGitIfShown();
   });
   $<HTMLButtonElement>("#settings .reset-sidebar").onclick = () => {
     toolboxes.reset();
@@ -340,6 +367,7 @@ function build(lifetime: AbortController): () => void {
   };
   historyBox.querySelector<HTMLButtonElement>(".refresh")!.onclick = () => void sessionHistory.reload();
   document.addEventListener("visibilitychange", reloadHistoryIfShown, { signal });
+  document.addEventListener("visibilitychange", reloadGitIfShown, { signal });
 
   tabs.render();
   notices.render();
@@ -371,6 +399,7 @@ function build(lifetime: AbortController): () => void {
     // `misag flow import` adds flows without telling the app.
     setInterval(() => void flows.refresh(), TAB_POLL_MS),
     setInterval(reloadHistoryIfShown, HISTORY_POLL_MS),
+    setInterval(reloadGitIfShown, GIT_POLL_MS),
   ];
   layout
     .restore()

@@ -8,6 +8,7 @@ import tauriConfig from "../src-tauri/tauri.conf.json?raw";
 import sharedLayout from "../src-tauri/tests/fixtures/layout.json?raw";
 import Sortable from "sortablejs";
 import { boot } from "./main";
+import type { Log as GitLog } from "./gitLog";
 
 // wterm needs WASM and real layout, so the tests drive a stand-in that
 // records writes and exposes the callbacks tabs.ts and terminalView.ts assign.
@@ -294,6 +295,8 @@ let flowPicked: boolean;
 type Past = { id: string; title: string; cwd: string; modified: number; pinned?: boolean };
 /** What claude_history lists: the sessions of every folder, newest first. */
 let pastSessions: Past[];
+/** What git_log answers per folder; other folders are outside any repository. */
+let gitLogs: Record<string, GitLog>;
 /** How many transcripts claude_history reports it could not read. */
 let historyUnreadable: number;
 /** The sessions pinned with claude_session_pin, listed first by claude_history. */
@@ -537,6 +540,7 @@ beforeEach(() => {
   continueGate = Promise.resolve();
   clearStates = [];
   pastSessions = [];
+  gitLogs = {};
   historyUnreadable = 0;
   pinnedSessions = new Set();
   historyGates = [];
@@ -602,6 +606,11 @@ beforeEach(() => {
         const rest = page.filter((p) => !pins.has(p.id)).map((p) => ({ ...p, pinned: false }));
         return { sessions: [...pinned, ...rest.slice(0, limit)], more: rest.length > limit, unreadable: historyUnreadable };
       });
+    }
+    if (cmd === "git_log") {
+      const { dir, limit } = args as { dir: string; limit: number };
+      const log = gitLogs[dir] ?? { repo: null, branch: null, commits: [], more: false };
+      return { ...log, commits: log.commits.slice(0, limit), more: log.more || log.commits.length > limit };
     }
     if (cmd === "claude_session_pin") {
       const { id, pinned } = args as { id: string; pinned: boolean };
@@ -6138,6 +6147,113 @@ describe("tab order", () => {
   });
 });
 
+describe("git log", () => {
+  const box = () => document.querySelector<HTMLElement>("#git-box")!;
+  const subjects = () => [...box().querySelectorAll(".commits > li .subject")].map((el) => el.textContent);
+  const hint = () => box().querySelector<HTMLElement>(".hint")!;
+  const error = () => box().querySelector<HTMLElement>(".error")!;
+  const commit = (n: number) => ({
+    hash: `${n}`.repeat(40).slice(0, 40),
+    short: `${n}`.repeat(7),
+    author: "Ada",
+    time: Date.now() - 2 * 3_600_000,
+    subject: `Commit ${n}`,
+  });
+
+  beforeEach(() => {
+    gitLogs = {
+      "/home/me/work": { repo: "/home/me/work", branch: "main", commits: [commit(3), commit(2), commit(1)], more: false },
+      "/home/me/other": { repo: "/home/me/other", branch: null, commits: [commit(9)], more: false },
+    };
+  });
+
+  test("asks for a tab when none is open", async () => {
+    await startApp();
+    await settle();
+    expect(subjects()).toEqual([]);
+    expect(hint().hidden).toBe(false);
+    expect(hint().textContent).toContain("Open a tab");
+  });
+
+  test("lists the commits of the active tab's folder, newest first, and follows the active tab", async () => {
+    await startApp();
+    await openClaudeTabs(2);
+    liveCwds = { 1: "/home/me/work", 2: "/home/me/other" };
+    await vi.advanceTimersByTimeAsync(TAB_POLL_MS);
+    await settle();
+    expect(callsOf("git_log").at(-1)!.args).toEqual({ dir: "/home/me/other", limit: 20 });
+    expect(subjects()).toEqual(["Commit 9"]);
+    expect(box().querySelector(".repo")!.textContent).toBe("other (detached)");
+    tabs()[0].click();
+    await settle();
+    expect(subjects()).toEqual(["Commit 3", "Commit 2", "Commit 1"]);
+    const meta = box().querySelector(".commits > li .meta")!.textContent;
+    expect(meta).toContain("3333333");
+    expect(meta).toContain("Ada");
+    expect(meta).toContain("2h ago");
+    expect(box().querySelector(".repo")!.textContent).toBe("work · main");
+    expect(hint().hidden).toBe(true);
+  });
+
+  test("says so when the folder is not in a git repository", async () => {
+    await startApp();
+    await openClaudeTabs(1);
+    liveCwds = { 1: "/elsewhere" };
+    await vi.advanceTimersByTimeAsync(TAB_POLL_MS);
+    await settle();
+    expect(subjects()).toEqual([]);
+    expect(hint().hidden).toBe(false);
+    expect(hint().textContent).toContain("not in a git repository");
+  });
+
+  test("Load more asks for more commits", async () => {
+    gitLogs["/home/me/work"].commits = Array.from({ length: 25 }, (_, i) => commit(i % 10));
+    await startApp();
+    await openClaudeTabs(1);
+    liveCwds = { 1: "/home/me/work" };
+    await vi.advanceTimersByTimeAsync(TAB_POLL_MS);
+    await settle();
+    expect(subjects()).toHaveLength(20);
+    const more = box().querySelector<HTMLButtonElement>(".load-more")!;
+    expect(more.hidden).toBe(false);
+    more.click();
+    await settle();
+    expect(callsOf("git_log").at(-1)!.args).toEqual({ dir: "/home/me/work", limit: 40 });
+    expect(subjects()).toHaveLength(25);
+    expect(more.hidden).toBe(true);
+  });
+
+  test("shows a failure, and the reload button tries again", async () => {
+    failing.add("git_log");
+    await startApp();
+    await openClaudeTabs(1);
+    liveCwds = { 1: "/home/me/work" };
+    await vi.advanceTimersByTimeAsync(TAB_POLL_MS);
+    await settle();
+    expect(error().hidden).toBe(false);
+    expect(error().textContent).toContain("git_log failed");
+    failing.delete("git_log");
+    box().querySelector<HTMLButtonElement>(".refresh")!.click();
+    await settle();
+    expect(error().hidden).toBe(true);
+    expect(subjects()).toEqual(["Commit 3", "Commit 2", "Commit 1"]);
+  });
+
+  test("is not read while collapsed, and is read again when opened", async () => {
+    await startApp();
+    await openClaudeTabs(1);
+    box().querySelector<HTMLButtonElement>(".toggle")!.click();
+    const reads = callsOf("git_log").length;
+    liveCwds = { 1: "/home/me/work" };
+    await vi.advanceTimersByTimeAsync(TAB_POLL_MS);
+    await settle();
+    expect(callsOf("git_log")).toHaveLength(reads);
+    box().querySelector<HTMLButtonElement>(".toggle")!.click();
+    await settle();
+    expect(subjects()).toEqual(["Commit 3", "Commit 2", "Commit 1"]);
+  });
+});
+
 describe("toolbox order", () => {
   const order = () => [...document.querySelectorAll<HTMLElement>("#sidebar .toolbox")].map((b) => b.id);
   const header = (id: string) => document.querySelector<HTMLElement>(`#${id} header .toggle`)!;
@@ -6170,17 +6286,17 @@ describe("toolbox order", () => {
 
   test("a toolbox dragged by its header moves, without collapsing, and the order is remembered", async () => {
     await startApp();
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "history-box", "git-box"]);
     drag("history-box", 10);
-    expect(order()).toEqual(["history-box", "workspace-box", "flows-box"]);
+    expect(order()).toEqual(["history-box", "workspace-box", "flows-box", "git-box"]);
     expect(document.querySelector("#history-box")!.classList.contains("collapsed")).toBe(false);
-    drag("workspace-box", 290);
-    expect(order()).toEqual(["history-box", "flows-box", "workspace-box"]);
+    drag("workspace-box", 230);
+    expect(order()).toEqual(["history-box", "flows-box", "workspace-box", "git-box"]);
     // Let go, it settles into its place.
     expect(document.querySelector<HTMLElement>("#workspace-box")!.style.transform).toBe("");
     // A fresh app on a fresh page.
     await startApp();
-    expect(order()).toEqual(["history-box", "flows-box", "workspace-box"]);
+    expect(order()).toEqual(["history-box", "flows-box", "workspace-box", "git-box"]);
   });
 
   test("with rounded toolbox heights a drag neither hangs nor flips the toolbox between two places", async () => {
@@ -6197,15 +6313,15 @@ describe("toolbox order", () => {
     // Top at 71.5: just above the middle of the one before (48 + 24), and once moved there
     // its bottom (119.5) would be just below the middle of the one after it (95 + 24).
     mouse(document, "mousemove", 81.5);
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "history-box", "git-box"]);
     // Clearly above that middle (top at 65): it moves up, once.
     mouse(document, "mousemove", 75);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box", "git-box"]);
     for (let i = 0; i < 3; i++) mouse(document, "mousemove", 81.5);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box", "git-box"]);
     mouse(document, "mousemove", 10);
     mouse(document, "mouseup", 10);
-    expect(order()).toEqual(["history-box", "workspace-box", "flows-box"]);
+    expect(order()).toEqual(["history-box", "workspace-box", "flows-box", "git-box"]);
     expect(moves()).toBe(2);
   });
 
@@ -6214,12 +6330,12 @@ describe("toolbox order", () => {
     const keyOn = (id: string, key: string) =>
       header(id).dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true }));
     keyOn("history-box", "ArrowUp");
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box", "git-box"]);
     keyOn("workspace-box", "ArrowDown");
-    expect(order()).toEqual(["history-box", "workspace-box", "flows-box"]);
+    expect(order()).toEqual(["history-box", "workspace-box", "flows-box", "git-box"]);
     expect(document.activeElement).toBe(header("workspace-box"));
     await startApp();
-    expect(order()).toEqual(["history-box", "workspace-box", "flows-box"]);
+    expect(order()).toEqual(["history-box", "workspace-box", "flows-box", "git-box"]);
   });
 
   test("Reset sidebar on the Settings page restores the order and opens every toolbox", async () => {
@@ -6229,10 +6345,10 @@ describe("toolbox order", () => {
     document.querySelector<HTMLButtonElement>("#open-settings")!.click();
     await settle();
     document.querySelector<HTMLButtonElement>("#settings .reset-sidebar")!.click();
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "history-box", "git-box"]);
     expect(document.querySelector("#flows-box")!.classList.contains("collapsed")).toBe(false);
     await startApp();
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "history-box", "git-box"]);
     expect(document.querySelector("#flows-box")!.classList.contains("collapsed")).toBe(false);
   });
 
@@ -6256,21 +6372,21 @@ describe("toolbox order", () => {
     mouse(header("history-box"), "mousedown", 210);
     mouse(document, "mousemove", 212);
     mouse(document, "mousemove", 110);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box", "git-box"]);
     window.dispatchEvent(new Event("blur"));
     expect(document.body.classList.contains("dragging-toolbox")).toBe(false);
     expect(box().classList.contains("dragging")).toBe(false);
     expect(box().style.transform).toBe("");
-    expect(JSON.parse(localStorage.getItem("misag.toolboxOrder")!)).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(JSON.parse(localStorage.getItem("misag.toolboxOrder")!)).toEqual(["workspace-box", "history-box", "flows-box", "git-box"]);
     mouse(document, "mousemove", 10);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box", "git-box"]);
     // Let go outside the window: the next move comes with no button held.
     mouse(header("history-box"), "mousedown", 110);
     mouse(document, "mousemove", 125);
     expect(document.body.classList.contains("dragging-toolbox")).toBe(true);
     mouse(document, "mousemove", 10, 0);
     expect(document.body.classList.contains("dragging-toolbox")).toBe(false);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "history-box", "flows-box", "git-box"]);
   });
 
   test("a click without a drag still collapses", async () => {
@@ -6279,16 +6395,16 @@ describe("toolbox order", () => {
     mouse(document, "mouseup", 111);
     header("flows-box").click();
     expect(document.querySelector("#flows-box")!.classList.contains("collapsed")).toBe(true);
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "history-box", "git-box"]);
   });
 
   test("a stored order with unknown or missing toolboxes keeps the others in place", async () => {
     localStorage.setItem("misag.toolboxOrder", JSON.stringify(["flows-box", "gone-box"]));
     await startApp();
-    expect(order()).toEqual(["flows-box", "workspace-box", "history-box"]);
+    expect(order()).toEqual(["flows-box", "workspace-box", "history-box", "git-box"]);
     localStorage.setItem("misag.toolboxOrder", "not json");
     await startApp();
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "history-box", "git-box"]);
   });
 });
 

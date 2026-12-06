@@ -53,6 +53,20 @@
             <p class="error" role="alert" hidden></p>
           </div>
         </section>
+        <!-- The newest commits of the git repository the active tab's folder is in (see src/gitLog.ts). -->
+        <section class="toolbox" id="git-box">
+          <header>
+            <button class="toggle" title="Collapse or expand"><span class="chevron" data-icon="chevron-down" data-size="14"></span>Git</button>
+            <button class="refresh" title="Reload the commits"><span data-icon="refresh-cw" data-size="14"></span></button>
+          </header>
+          <div class="body">
+            <p class="repo" hidden></p>
+            <ul class="commits"></ul>
+            <button class="load-more" hidden>Load more</button>
+            <p class="hint" hidden></p>
+            <p class="error" role="alert" hidden></p>
+          </div>
+        </section>
         <button id="open-settings" title="Settings"><span data-icon="settings"></span>Settings</button>
       </aside>
       <!-- Dragged (or Left, Right, Home and End on it) to resize the sidebar; double-click restores its default width. -->

@@ -5,6 +5,7 @@ pub mod db;
 pub mod files;
 pub mod flow_file;
 pub mod flows;
+pub mod git;
 pub mod history;
 pub mod runs;
 pub mod layout;
@@ -486,6 +487,7 @@ pub fn run() {
             commands::settings_load,
             commands::settings_save,
             commands::fs_list,
+            commands::git_log,
             commands::claude_history,
             commands::claude_session_pin,
             commands::claude_tab_sessions,
@@ -625,6 +627,18 @@ mod tests {
             "cleared": [runs::Cleared::Pending, runs::Cleared::Ready { prompt: Some("Go".into()) }, runs::Cleared::Gone],
             "flow": db::FlowSummary { id: 1, name: "Deploy".into(), archived: false, clear: true, unconfirmed: true },
             "page": history::Page { sessions: vec![past], more: true, unreadable: 0, gone_pins: Vec::new() },
+            "gitLog": git::Log {
+                repo: Some("/p".into()),
+                branch: Some("main".into()),
+                commits: vec![git::Commit {
+                    hash: "a".repeat(40),
+                    short: "aaaaaaa".into(),
+                    author: "Ada".into(),
+                    time: 1000,
+                    subject: "Fix it".into(),
+                }],
+                more: false,
+            },
         });
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/ipc.fixtures.json");
         let text = serde_json::to_string_pretty(&values).unwrap() + "\n";

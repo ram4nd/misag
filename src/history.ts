@@ -53,7 +53,7 @@ export interface History {
 const NONE: Page = { sessions: [], more: false, unreadable: 0 };
 
 /** "now" under a minute, "5m ago", "3h ago", "2d ago", else (from 30 days) the date. */
-function age(ms: number, now = Date.now()): string {
+export function age(ms: number, now = Date.now()): string {
   const minutes = Math.floor((now - ms) / 60_000);
   if (minutes < 1) return "now";
   if (minutes < 60) return `${minutes}m ago`;
