@@ -95,7 +95,7 @@ body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; }
 }
 body.sidebar-collapsed #sidebar { width: 0; border-right: 0; }
 /* The sidebar's edge, a few px wide over its border, dragged to resize it (see sidebar.ts). */
-#sidebar-resizer { flex: none; width: 6px; margin: 0 -3px; position: relative; z-index: 3; cursor: col-resize; }
+#sidebar-resizer { flex: none; width: 6px; margin: 0 -3px; position: relative; z-index: 3; cursor: col-resize; touch-action: none; }
 #sidebar-resizer:hover, #sidebar-resizer:focus-visible, body.resizing-sidebar #sidebar-resizer { background: var(--accent); outline: none; }
 body.sidebar-collapsed #sidebar-resizer { display: none; }
 body.resizing-sidebar #sidebar { transition: none; }
@@ -292,14 +292,18 @@ svg.lucide { display: block; flex: none; }
 .flow-editor .status { margin-left: auto; color: var(--muted); }
 .flow-editor .workspace { flex: 1; display: flex; min-height: 0; }
 .flow-editor .canvas {
-  flex: 1; position: relative; overflow: hidden; outline: none;
+  /* With .side able to shrink, the canvas keeps the room panelWidth.ts leaves it even before the panel is refitted. */
+  flex: 1; min-width: 240px; position: relative; overflow: hidden; outline: none;
   background: var(--strip) radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 20px 20px;
 }
 .flow-editor .canvas > .parent-drawflow { position: absolute; inset: 0; outline: none; }
 .flow-editor .side {
-  width: 300px; flex: none; overflow: auto; padding: 12px; border-left: 1px solid var(--press);
+  width: var(--flow-panel-width, 300px); flex: 0 1 auto; min-width: 200px; overflow: auto; padding: 12px; border-left: 1px solid var(--press);
   display: flex; flex-direction: column; gap: 16px;
 }
+.flow-editor .side-resizer { flex: none; width: 6px; margin: 0 -3px; position: relative; z-index: 3; cursor: col-resize; touch-action: none; }
+.flow-editor .side-resizer:hover, .flow-editor .side-resizer:focus-visible, body.resizing-flow-panel .flow-editor .side-resizer { background: var(--accent); outline: none; }
+body.resizing-flow-panel, body.resizing-flow-panel * { cursor: col-resize !important; user-select: none; }
 .flow-editor .panel { display: flex; flex-direction: column; gap: 10px; }
 .flow-editor .panel label.check { flex-wrap: wrap; }
 .flow-editor .panel label.check .hint { flex-basis: 100%; }

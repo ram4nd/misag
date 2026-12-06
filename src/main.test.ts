@@ -6249,11 +6249,9 @@ describe("sidebar width", () => {
   const resizer = () => document.querySelector<HTMLElement>("#sidebar-resizer")!;
   const width = () => sidebar().style.getPropertyValue("--sidebar-width");
   const stored = () => localStorage.getItem("misag.sidebarWidth");
-  /** A mouse event at `clientX`; a move holds the left button unless `buttons` says otherwise. */
-  const mouse = (target: EventTarget, type: string, clientX: number, init: MouseEventInit = {}) =>
-    target.dispatchEvent(
-      new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === "mousemove" ? 1 : 0, clientX, ...init }),
-    );
+  /** A pointer event on the edge at `clientX` (jsdom has no PointerEvent, so a MouseEvent with the pointer type); the edge captures the pointer, so a drag's events all come to it. */
+  const pointer = (type: string, clientX: number, init: MouseEventInit = {}) =>
+    resizer().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, ...init }));
   const key = (k: string) => {
     const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
     resizer().dispatchEvent(e);
@@ -6262,9 +6260,9 @@ describe("sidebar width", () => {
   const setWindowWidth = (px: number) => Object.defineProperty(window, "innerWidth", { value: px, configurable: true, writable: true });
   /** Drags the sidebar's edge from `from` (where it is now by default) to `x`, then releases it. */
   function drag(x: number, from = 240) {
-    mouse(resizer(), "mousedown", from);
-    mouse(document, "mousemove", x);
-    mouse(document, "mouseup", x);
+    pointer("pointerdown", from);
+    pointer("pointermove", x);
+    pointer("pointerup", x);
   }
 
   beforeEach(() => setWindowWidth(1024));
@@ -6290,29 +6288,30 @@ describe("sidebar width", () => {
 
   test("the width is saved once let go, and moving the mouse after that leaves it", async () => {
     await startApp();
-    mouse(resizer(), "mousedown", 240);
-    mouse(document, "mousemove", 320);
+    pointer("pointerdown", 240);
+    pointer("pointermove", 320);
     expect(width()).toBe("320px");
     expect(stored()).toBeNull();
-    mouse(document, "mouseup", 320);
+    pointer("pointerup", 320);
     expect(stored()).toBe("320");
-    mouse(document, "mousemove", 500);
+    pointer("pointermove", 500);
     expect(width()).toBe("320px");
   });
 
-  test("a drag let go outside the window ends at the next move without the button, or when the window loses focus", async () => {
+  test("a drag ends when the edge loses the pointer, or when the window loses focus", async () => {
     await startApp();
-    mouse(resizer(), "mousedown", 240);
-    mouse(document, "mousemove", 300);
-    mouse(document, "mousemove", 400, { buttons: 0 });
+    pointer("pointerdown", 240);
+    pointer("pointermove", 300);
+    pointer("lostpointercapture", 0);
+    pointer("pointermove", 400);
     expect(width()).toBe("300px");
     expect(stored()).toBe("300");
     expect(document.body.classList.contains("resizing-sidebar")).toBe(false);
 
-    mouse(resizer(), "mousedown", 300);
-    mouse(document, "mousemove", 350);
+    pointer("pointerdown", 300);
+    pointer("pointermove", 350);
     window.dispatchEvent(new Event("blur"));
-    mouse(document, "mousemove", 450);
+    pointer("pointermove", 450);
     expect(width()).toBe("350px");
     expect(stored()).toBe("350");
     expect(document.body.classList.contains("resizing-sidebar")).toBe(false);
@@ -6320,8 +6319,8 @@ describe("sidebar width", () => {
 
   test("only the left button drags the edge", async () => {
     await startApp();
-    mouse(resizer(), "mousedown", 240, { button: 2 });
-    mouse(document, "mousemove", 320);
+    pointer("pointerdown", 240, { button: 2 });
+    pointer("pointermove", 320);
     expect(width()).toBe("240px");
     expect(document.body.classList.contains("resizing-sidebar")).toBe(false);
   });
@@ -6331,13 +6330,13 @@ describe("sidebar width", () => {
     await clickClaude();
     const term = terms()[0];
     const before = term.fits;
-    mouse(resizer(), "mousedown", 240);
-    mouse(document, "mousemove", 300);
+    pointer("pointerdown", 240);
+    pointer("pointermove", 300);
     for (const cb of resizeObservers) cb([], {} as ResizeObserver);
-    mouse(document, "mousemove", 360);
+    pointer("pointermove", 360);
     for (const cb of resizeObservers) cb([], {} as ResizeObserver);
     expect(term.fits).toBe(before);
-    mouse(document, "mouseup", 360);
+    pointer("pointerup", 360);
     expect(term.fits).toBe(before + 1);
   });
 

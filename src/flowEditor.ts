@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createCanvas } from "./canvas";
 import { statusLabel, type Run } from "./flows";
 import { stepMode } from "./stepMode";
+import { makeFlowPanelResizable, refitFlowPanel } from "./panelWidth";
 
 /**
  * Mirrors `flows::Kind`. A pause is a prompt step (see `pause`); "unknown" is a kind this version does not
@@ -79,7 +80,7 @@ export interface FlowEditor {
   el: HTMLElement;
   /** Reads the flow and draws it; false (with the reason shown) if it cannot be read. */
   load(): Promise<boolean>;
-  /** Call when the page is shown, so the canvas can measure itself. */
+  /** Call when the page is shown, so the side panel fits and the canvas can measure itself. */
   shown(): void;
   /** Saves any change still waiting; false if the latest changes are not saved. */
   flush(): Promise<boolean>;
@@ -107,6 +108,7 @@ function editorMarkup(): string {
         </div>
         <div class="workspace">
           <div class="canvas"></div>
+          <div class="side-resizer" role="separator" aria-orientation="vertical" aria-label="Step panel width" tabindex="0" title="Drag to resize the panel (double-click: default width)"></div>
           <aside class="side">
             <div class="panel" hidden>
               <label>Title <input name="title" maxlength="200" /></label>
@@ -165,6 +167,7 @@ export function createFlowEditor(flowId: number, opts: FlowEditorOptions): FlowE
   const status = $<HTMLElement>(".status");
   const errorEl = $<HTMLElement>(".error");
   form.onsubmit = (e) => e.preventDefault();
+  makeFlowPanelResizable($<HTMLElement>(".side-resizer"));
 
   let graph: Graph = { version: 1, nodes: [], edges: [] };
   let selected: string | null = null;
@@ -602,5 +605,10 @@ export function createFlowEditor(flowId: number, opts: FlowEditorOptions): FlowE
     timer = null;
   }
 
-  return { el, load, shown: () => canvas.refresh(), flush, discard, showRun };
+  function shown() {
+    refitFlowPanel();
+    canvas.refresh();
+  }
+
+  return { el, load, shown, flush, discard, showRun };
 }
