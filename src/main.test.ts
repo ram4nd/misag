@@ -1,15 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { Channel } from "@tauri-apps/api/core";
 import type { WTerm } from "@wterm/dom";
 import indexHtml from "../index.html?raw";
 import capabilities from "../src-tauri/capabilities/default.json?raw";
-import styleCss from "./style.css?raw";
 import tauriConfig from "../src-tauri/tauri.conf.json?raw";
 import sharedLayout from "../src-tauri/tests/fixtures/layout.json?raw";
 import Sortable from "sortablejs";
 import { boot } from "./main";
-import { LOADER_SYNC_MS } from "./tabs";
 
 // wterm needs WASM and real layout, so the tests drive a stand-in that
 // records writes and exposes the callbacks tabs.ts and terminalView.ts assign.
@@ -966,25 +964,75 @@ describe("tab icons", () => {
     expect(tabs()[0].querySelectorAll(".icon")).toHaveLength(1);
   });
 
-  test("a new loader starts in step with the clock, so a rebuilt tab does not jump back", async () => {
-    await startApp();
-    await clickClaude();
-    const before = Date.now();
-    terms()[0].onTitle!("◐ Claude Code");
-    const after = Date.now();
-    const delay = -parseInt(tabs()[0].querySelector<HTMLElement>(".icon")!.style.animationDelay);
-    const phases = Array.from({ length: after - before + 1 }, (_, i) => (before + i) % LOADER_SYNC_MS);
-    expect(phases).toContain(delay);
+  /** Records the Web Animations API calls (jsdom has none) while `body` runs. */
+  async function withAnimate(body: (made: { el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; startTime: number | null }[]) => Promise<void>) {
+    const made: { el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; startTime: number | null }[] = [];
+    const proto = Element.prototype as unknown as Record<string, unknown>;
+    proto.animate = function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+      const entry = { el: this, keyframes, options, startTime: null as number | null };
+      made.push(entry);
+      return {
+        set startTime(t: number | null) {
+          entry.startTime = t;
+        },
+        cancel() {},
+      } as unknown as Animation;
+    };
+    try {
+      await body(made);
+    } finally {
+      delete proto.animate;
+    }
+  }
+
+  test("the loader spins with the Web Animations API, in step with the document's clock, so style changes cannot restart it", async () => {
+    await withAnimate(async (made) => {
+      await startApp();
+      await clickClaude();
+      terms()[0].onTitle!("◐ Claude Code");
+      const loader = tabs()[0].querySelector(".icon")!;
+      const spins = made.filter((m) => m.el === loader);
+      expect(spins).toHaveLength(1);
+      expect(spins[0].keyframes.at(-1)).toEqual({ transform: "rotate(360deg)" });
+      expect(spins[0].options).toMatchObject({ duration: 1000, iterations: Infinity });
+      // From the timeline's zero, so a loader built anew carries on where the last left off.
+      expect(spins[0].startTime).toBe(0);
+      // Claude's spinner frames start no new animation.
+      terms()[0].onTitle!("◓ Claude Code");
+      terms()[0].onTitle!("◑ Claude Code");
+      expect(made.filter((m) => m.el === loader)).toHaveLength(1);
+    });
   });
 
-  test("the clock sync holds whole cycles of every busy loader animation in style.css", () => {
-    const rules = [...styleCss.matchAll(/\.tab\.busy \.icon \{[^}]*animation: [\w-]+ ([\d.]+)s[^;}]*?( alternate)?;/g)];
-    expect(rules).toHaveLength(2);
-    for (const [, seconds, alternate] of rules) {
-      // An alternating animation comes back to its start only after two runs.
-      const cycle = Number(seconds) * 1000 * (alternate ? 2 : 1);
-      expect(LOADER_SYNC_MS % cycle, `${seconds}s${alternate ?? ""}`).toBe(0);
-    }
+  test("with reduced motion asked for, the loader pulses instead of spinning", async () => {
+    // jsdom has no matchMedia.
+    Object.defineProperty(window, "matchMedia", { configurable: true, value: (q: string) => ({ matches: q.includes("reduce") }) as MediaQueryList });
+    onTestFinished(() => {
+      delete (window as Partial<Window>).matchMedia;
+    });
+    await withAnimate(async (made) => {
+      await startApp();
+      await clickClaude();
+      terms()[0].onTitle!("◐ Claude Code");
+      const pulse = made.find((m) => m.el === tabs()[0].querySelector(".icon"))!;
+      expect(pulse.keyframes.at(-1)).toEqual({ opacity: 0.35 });
+      expect(pulse.options).toMatchObject({ duration: 1600, iterations: Infinity, direction: "alternate" });
+      expect(pulse.startTime).toBe(0);
+    });
+  });
+
+  test("a spinner frame rewrites neither the tab's name nor its icon", async () => {
+    await startApp();
+    await clickClaude();
+    terms()[0].onTitle!("◐ Fix the build");
+    const writes: string[] = [];
+    const watch = new MutationObserver((list) => writes.push(...list.map((m) => m.type)));
+    for (const el of tabs()[0].querySelectorAll(".name, .icon")) watch.observe(el, { attributes: true, childList: true, subtree: true, characterData: true });
+    terms()[0].onTitle!("◓ Fix the build");
+    terms()[0].onTitle!("◑ Fix the build");
+    await flush();
+    expect(writes).toEqual([]);
+    expect(tabs()[0].title).toContain("◑ Fix the build");
   });
 
   test("a tab shows Claude working while its title has a spinner", async () => {

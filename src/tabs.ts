@@ -90,10 +90,20 @@ export interface Tabs {
 }
 
 /**
- * The period new loaders are synced to: it holds whole cycles of both the 1s spin and
- * the reduced-motion pulse (1.6s alternate, so 3.2s a cycle) in style.css.
+ * Starts the loader in `mark` spinning (or, with reduced motion asked for, pulsing).
+ * With the Web Animations API rather than a CSS animation: WebKit restarts a CSS
+ * animation on style changes, such as Claude retitling the tab on every spinner frame,
+ * so the loader froze in place on macOS. It starts from the document timeline's zero,
+ * so a loader built anew carries on where the last left off. Does nothing without the API.
  */
-export const LOADER_SYNC_MS = 16_000;
+function spin(mark: HTMLElement) {
+  if (!mark.animate) return;
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  const animation = reduce
+    ? mark.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: 1600, easing: "ease-in-out", iterations: Infinity, direction: "alternate" })
+    : mark.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 1000, iterations: Infinity });
+  animation.startTime = 0;
+}
 
 /** The terminal tabs: their processes, the tab bar, and which one is shown. */
 export function createTabs(opts: TabsOptions): Tabs {
@@ -581,8 +591,7 @@ export function createTabs(opts: TabsOptions): Tabs {
     mark.dataset.kind = kind;
     if (kind === "loader") {
       mark.append(icon("loader-circle"));
-      // In step with the clock, so a loader built anew carries on where the last left off.
-      mark.style.animationDelay = `-${Date.now() % LOADER_SYNC_MS}ms`;
+      spin(mark);
     } else if (kind === "claude") mark.innerHTML = CLAUDE_ICON;
     else mark.append(icon("square-terminal"));
     return mark;
@@ -604,9 +613,12 @@ export function createTabs(opts: TabsOptions): Tabs {
     const name = tab?.querySelector(".name");
     const mark = tab?.querySelector(".icon");
     if (!(tab instanceof HTMLElement) || !name || !mark) return;
-    tab.title = tabTitle(s);
+    // Written only when changed, so Claude's spinner frames cause no needless style and layout work.
+    const title = tabTitle(s);
+    if (tab.title !== title) tab.title = title;
     tab.classList.toggle("busy", showsBusy(s));
-    name.textContent = label(s);
+    const text = label(s);
+    if (name.textContent !== text) name.textContent = text;
     // Replaced only when its kind changes: Claude retitles the tab on every spinner frame, and a new loader would restart its spin.
     if ((mark as HTMLElement).dataset.kind !== iconKind(s)) mark.replaceWith(tabIcon(s));
   }

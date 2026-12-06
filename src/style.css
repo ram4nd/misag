@@ -69,13 +69,8 @@ body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; }
 #tab-actions button { display: grid; place-items: center; }
 .tab .icon { flex: none; display: grid; place-items: center; }
 .tab.exited .icon { opacity: .5; }
-/* LOADER_SYNC_MS (tabs.ts) syncs new loaders to the clock: keep a whole number of spins and pulse cycles (1.6s alternate = 3.2s) in it. */
-.tab.busy .icon { color: #d97757; animation: tab-busy 1s linear infinite; }
-@keyframes tab-busy { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .tab.busy .icon { animation: tab-busy-pulse 1.6s ease-in-out infinite alternate; }
-}
-@keyframes tab-busy-pulse { to { opacity: .35; } }
+/* The loader spins (or pulses) by spin() in tabs.ts. */
+.tab.busy .icon { color: #d97757; }
 
 /* ---------- notice ---------- */
 #notice {
