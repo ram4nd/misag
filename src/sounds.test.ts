@@ -217,6 +217,44 @@ describe("sounds", () => {
     expect(ctx.started).toHaveLength(2);
   });
 
+  test("a running context whose clock stopped is replaced, and the sound plays on the new one", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await sounds.playSound("pop", vi.fn());
+    const [old] = FakeContext.made;
+    await vi.advanceTimersByTimeAsync(5000);
+    const onFail = vi.fn();
+    expect(await sounds.playSound("pop", onFail)).toBe(true);
+    expect(FakeContext.made).toHaveLength(2);
+    expect(old.closed).toBe(true);
+    expect(FakeContext.made[1].started).toHaveLength(1);
+    expect(onFail).not.toHaveBeenCalled();
+    expect(String(warn.mock.calls[0][0])).toMatch(/clock stopped/);
+  });
+
+  test("a running context whose clock keeps time is kept", async () => {
+    vi.useFakeTimers();
+    await sounds.playSound("pop", vi.fn());
+    const [ctx] = FakeContext.made;
+    await vi.advanceTimersByTimeAsync(5000);
+    ctx.currentTime += 5;
+    await sounds.playSound("pop", vi.fn());
+    expect(FakeContext.made).toHaveLength(1);
+    expect(ctx.started).toHaveLength(2);
+  });
+
+  test("priming replaces a running context whose clock stopped", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    sounds.primeAudio();
+    await vi.advanceTimersByTimeAsync(0);
+    sounds.primeAudio();
+    await vi.advanceTimersByTimeAsync(5000);
+    sounds.primeAudio();
+    expect(FakeContext.made).toHaveLength(2);
+    expect(FakeContext.made[0].closed).toBe(true);
+  });
+
   test("a closed context is dropped, but its late statechange does not drop the newer one", async () => {
     await sounds.playSound("pop", vi.fn());
     const [old] = FakeContext.made;

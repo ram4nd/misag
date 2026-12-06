@@ -47,6 +47,28 @@ function stopped(ctx: AudioContext): boolean {
   return state === "closed" || state === "interrupted";
 }
 
+/** When a running context's clock was last read: its time (s) and the wall clock's (ms). */
+let mark: { ctx: AudioContext; time: number; wall: number } | null = null;
+
+/** How long the wall clock must run before a still clock counts as stopped (ms). */
+const STALL_MS = 1000;
+
+/**
+ * Whether the context says it runs but its clock stood still since it was last
+ * read, as WebKit on macOS can leave it after a while, silent and never closed.
+ */
+function stalled(ctx: AudioContext): boolean {
+  if (ctx.state !== "running" || mark?.ctx !== ctx) return false;
+  const wall = Date.now() - mark.wall;
+  if (wall < STALL_MS) return false;
+  return ctx.currentTime - mark.time < wall / 2000;
+}
+
+/** Reads the clock of a running context, for `stalled` to compare later. */
+function remember(ctx: AudioContext) {
+  if (ctx.state === "running") mark = { ctx, time: ctx.currentTime, wall: Date.now() };
+}
+
 /** A new audio context, which stops being the page's context once it closes, so the next sound makes another. */
 function makeContext(): AudioContext {
   const ctx = new AudioContext();
@@ -66,6 +88,7 @@ function audio(): AudioContext {
 /** Lets go of the context: it stops being the page's, and is closed, which cancels the tones scheduled on it. */
 function retire(ctx: AudioContext) {
   if (context === ctx) context = null;
+  if (mark?.ctx === ctx) mark = null;
   if (ctx.state === "closed") return;
   const failed = (err: unknown) => console.warn("misag: could not close the old sound output", err);
   try {
@@ -134,9 +157,9 @@ function schedule(ctx: AudioContext, name: Sound) {
  * The context to use in place of `old`: the page's, if another sound already
  * replaced `old`, or else a new one, after `old` is closed (cancelling its tones).
  */
-function replacement(old: AudioContext, waited: number): AudioContext {
+function replacement(old: AudioContext, waited: number, why = `was ${old.state}`): AudioContext {
   if (context && context !== old && !stopped(context)) return context;
-  console.warn(`misag: the sound output was ${old.state}${waited ? ` after ${waited} ms` : ""}, so a new one is started`);
+  console.warn(`misag: the sound output ${why}${waited ? ` after ${waited} ms` : ""}, so a new one is started`);
   retire(old);
   return audio();
 }
@@ -151,18 +174,19 @@ async function play(name: Sound): Promise<void> {
   const ctx = audio();
   let start: Start = { running: false };
   let waited = 0;
-  if (!stopped(ctx)) {
+  const still = stalled(ctx);
+  if (!still && !stopped(ctx)) {
     schedule(ctx, name);
     const since = Date.now();
     start = await started(ctx);
-    if (start.running) return;
+    if (start.running) return remember(ctx);
     waited = Date.now() - since;
   }
-  const oldState = ctx.state;
-  const fresh = replacement(ctx, waited);
+  const oldState = still ? "running with its clock stopped" : ctx.state;
+  const fresh = replacement(ctx, waited, still ? "clock stopped while running" : undefined);
   schedule(fresh, name);
   const again = await started(fresh);
-  if (again.running) return;
+  if (again.running) return remember(fresh);
   const freshState = fresh.state;
   // Its tones would otherwise play whenever it starts, long after the notice.
   retire(fresh);
@@ -172,19 +196,24 @@ async function play(name: Sound): Promise<void> {
 }
 
 /**
- * Makes the audio context and resumes it, replacing one that is closed or
- * interrupted. Called on a key or click: WebKitGTK keeps a context started
+ * Makes the audio context and resumes it, replacing one that is closed,
+ * interrupted, or running with its clock stopped. Called on a key or click: WebKitGTK keeps a context started
  * without one suspended, so a sound played later from a timer would not be
  * heard. (On macOS wry lets audio play without one, so this matters mostly on Linux.)
  */
 export function primeAudio() {
   try {
     let ctx = audio();
-    if (stopped(ctx)) {
+    if (stopped(ctx) || stalled(ctx)) {
       retire(ctx);
       ctx = audio();
     }
-    ctx.resume().catch((err) => console.warn("misag: could not start the sound output", err));
+    const started = ctx;
+    remember(started);
+    started.resume().then(
+      () => remember(started),
+      (err) => console.warn("misag: could not start the sound output", err),
+    );
   } catch {
     // playSound reports it, when a sound is due.
   }
@@ -192,7 +221,8 @@ export function primeAudio() {
 
 /**
  * Plays the sound. Its tones are scheduled on the audio context at once and play
- * when it runs. A context that is closed or interrupted, or still not running
+ * when it runs. A context that is closed, interrupted or running with its clock
+ * stopped, or still not running
  * after `START_WAIT_MS`, is closed and replaced by a new one, so a sound may be
  * up to that late; if the new one does not run within as long either, or Web
  * Audio is missing or fails, calls `onFail` once with why and plays nothing.
