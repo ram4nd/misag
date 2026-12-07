@@ -1333,6 +1333,9 @@ describe("tab icons", () => {
     expect(sounds.played).toEqual(["pop", "pop"]);
   });
 
+  /** Whether the tab shows the dot of a finish not yet seen, in place of its icon. */
+  const marked = (tab: HTMLElement) => tab.querySelector<HTMLElement>(".icon")?.dataset.kind === "finished";
+
   test("a tab that finishes in the background is marked until it is shown", async () => {
     storedSettings = { ...DEFAULTS, finishSound: "chime" };
     await startApp();
@@ -1341,12 +1344,28 @@ describe("tab icons", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     turn(0);
     await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
-    expect(tabs().map((t) => t.classList.contains("finished"))).toEqual([true, false]);
+    expect(tabs().map((t) => marked(t))).toEqual([true, false]);
     // A redraw keeps the mark.
     await clickTerminal();
-    expect(tabs().map((t) => t.classList.contains("finished"))).toEqual([true, false, false]);
+    expect(tabs().map((t) => marked(t))).toEqual([true, false, false]);
+    expect(tabs()[0].querySelector(".icon .dot")).not.toBeNull();
     tabs()[0].click();
-    expect(tabs().map((t) => t.classList.contains("finished"))).toEqual([false, false, false]);
+    expect(tabs().map((t) => marked(t))).toEqual([false, false, false]);
+    expect(tabs()[0].querySelector<HTMLElement>(".icon")!.dataset.kind).toBe("claude");
+  });
+
+  test("a marked tab whose Claude works again shows the loader, and the dot once it is idle", async () => {
+    await startApp();
+    await clickClaude();
+    await clickClaude();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    turn(0);
+    await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
+    nextMs();
+    terms()[0].onTitle!("◐ Claude Code");
+    expect(tabs()[0].querySelector<HTMLElement>(".icon")!.dataset.kind).toBe("loader");
+    terms()[0].onTitle!("✳ Claude Code");
+    expect(marked(tabs()[0])).toBe(true);
   });
 
   test("a tab is marked with the finish sound off too", async () => {
@@ -1357,7 +1376,7 @@ describe("tab icons", () => {
     turn(0);
     await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
     expect(sounds.played).toEqual([]);
-    expect(tabs()[0].classList.contains("finished")).toBe(true);
+    expect(marked(tabs()[0])).toBe(true);
   });
 
   test("the shown tab is marked when it finishes behind a page, and the mark goes when the page closes", async () => {
@@ -1368,13 +1387,13 @@ describe("tab icons", () => {
     document.querySelector<HTMLButtonElement>("#open-settings")!.click();
     await settle();
     await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
-    expect(tabs()[0].classList.contains("finished")).toBe(true);
+    expect(marked(tabs()[0])).toBe(true);
     expect(tabs()[0].title).toContain("Claude finished");
     // The window getting focus back while the page is shown is not seeing the tab.
     window.dispatchEvent(new FocusEvent("focus"));
-    expect(tabs()[0].classList.contains("finished")).toBe(true);
+    expect(marked(tabs()[0])).toBe(true);
     tabs()[0].click();
-    expect(tabs()[0].classList.contains("finished")).toBe(false);
+    expect(marked(tabs()[0])).toBe(false);
     expect(tabs()[0].title).not.toContain("Claude finished");
   });
 
@@ -1386,7 +1405,7 @@ describe("tab icons", () => {
     turn(0);
     await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
     window.dispatchEvent(new FocusEvent("focus"));
-    expect(tabs()[0].classList.contains("finished")).toBe(true);
+    expect(marked(tabs()[0])).toBe(true);
   });
 
   test("closing a tab whose finish is due marks no tab", async () => {
@@ -1396,7 +1415,7 @@ describe("tab icons", () => {
     turn(0);
     tabs()[0].querySelector<HTMLButtonElement>(".x")!.click();
     await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS * 2);
-    expect(tabs().some((t) => t.classList.contains("finished"))).toBe(false);
+    expect(tabs().some((t) => marked(t))).toBe(false);
   });
 
   test("the shown tab is not marked while the window has focus", async () => {
@@ -1407,7 +1426,7 @@ describe("tab icons", () => {
     turn();
     await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
     expect(sounds.played).toEqual(["chime"]);
-    expect(tabs()[0].classList.contains("finished")).toBe(false);
+    expect(marked(tabs()[0])).toBe(false);
   });
 
   test("the shown tab finishing while the window is unfocused is marked until the window gets focus", async () => {
@@ -1417,10 +1436,10 @@ describe("tab icons", () => {
     const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     turn();
     await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
-    expect(tabs()[0].classList.contains("finished")).toBe(true);
+    expect(marked(tabs()[0])).toBe(true);
     focus.mockReturnValue(true);
     window.dispatchEvent(new FocusEvent("focus"));
-    expect(tabs()[0].classList.contains("finished")).toBe(false);
+    expect(marked(tabs()[0])).toBe(false);
   });
 
   test("closing a marked tab and opening another leaves no mark", async () => {
@@ -1432,7 +1451,7 @@ describe("tab icons", () => {
     await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
     tabs()[0].querySelector<HTMLButtonElement>(".x")!.click();
     await clickClaude();
-    expect(tabs().some((t) => t.classList.contains("finished"))).toBe(false);
+    expect(tabs().some((t) => marked(t))).toBe(false);
   });
 
   test("a sound that cannot play says so once in a notice", async () => {

@@ -68,6 +68,9 @@ body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; }
 #tab-actions { flex: none; display: flex; gap: 2px; margin-left: auto; padding-left: 8px; }
 #tab-actions button { display: grid; place-items: center; }
 .tab .icon { flex: none; display: grid; place-items: center; }
+/* In place of the icon, while a finish of the tab's Claude has not been seen (16px, the icons' size). */
+.tab .icon[data-kind="finished"] { width: 16px; height: 16px; }
+.tab .icon .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .tab.exited .icon { opacity: .5; }
 /* The loader spins (or pulses) by spin() in tabs.ts. */
 .tab.busy .icon { color: #d97757; }
@@ -383,8 +386,6 @@ body.resizing-flow-panel, body.resizing-flow-panel * { cursor: col-resize !impor
 .flow-editor .run-bar .run-error[hidden] { display: none; }
 .flow-editor .drawflow .drawflow-node.current { box-shadow: 0 0 0 3px var(--accent); }
 .flow-editor .run-bar.manual ~ .workspace .drawflow-node.current, .flow-editor .run-bar.attention ~ .workspace .drawflow-node.current { box-shadow: 0 0 0 3px #e8710a; }
-/* A tab whose Claude finished while it was not in view. */
-.tab.finished:not(.needs-you) .name::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 /* A tab whose flow run waits for the person. */
 .tab.needs-you .name::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #e8710a; vertical-align: middle; }
 

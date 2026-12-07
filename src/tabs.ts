@@ -501,7 +501,6 @@ export function createTabs(opts: TabsOptions): Tabs {
         tab.classList.toggle("active", s === active && pages.shown() === null);
         tab.classList.toggle("exited", s.exited);
         tab.classList.toggle("busy", showsBusy(s));
-        tab.classList.toggle("finished", s.attention);
 
         const name = document.createElement("span");
         name.className = "name";
@@ -619,9 +618,13 @@ export function createTabs(opts: TabsOptions): Tabs {
     window.addEventListener("blur", up);
   }
 
-  /** Which icon the tab shows: a loader while Claude works in it, Claude's while Claude runs in it, else a terminal. */
-  function iconKind(s: Session): "loader" | "claude" | "terminal" {
+  /**
+   * Which icon the tab shows: a loader while Claude works in it, a dot while a finish
+   * of its Claude has not been seen, Claude's while Claude runs in it, else a terminal.
+   */
+  function iconKind(s: Session): "loader" | "finished" | "claude" | "terminal" {
     if (showsBusy(s)) return "loader";
+    if (s.attention) return "finished";
     return s.run.kind === "claude" || s.inClaude ? "claude" : "terminal";
   }
 
@@ -633,6 +636,10 @@ export function createTabs(opts: TabsOptions): Tabs {
     if (kind === "loader") {
       mark.append(icon("loader-circle"));
       spin(mark);
+    } else if (kind === "finished") {
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      mark.append(dot);
     } else if (kind === "claude") mark.innerHTML = CLAUDE_ICON;
     else mark.append(icon("square-terminal"));
     return mark;
@@ -658,7 +665,6 @@ export function createTabs(opts: TabsOptions): Tabs {
     const title = tabTitle(s);
     if (tab.title !== title) tab.title = title;
     tab.classList.toggle("busy", showsBusy(s));
-    tab.classList.toggle("finished", s.attention);
     const text = label(s);
     if (name.textContent !== text) name.textContent = text;
     // Replaced only when its kind changes: Claude retitles the tab on every spinner frame, and rebuilding the icon each time is wasted work.
