@@ -240,7 +240,11 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
   async function start(flow: Flow) {
     const tab = opts.active();
     // A start already under way here (it may be waiting for its clear) is the one.
-    if (!tab || startingTabs.has(tab.tabId)) return;
+    if (!tab) {
+      flows.showBoxError("Flows run in a Claude session: start one by picking a folder in your worktree, then press ▶ again.");
+      return;
+    }
+    if (startingTabs.has(tab.tabId)) return;
     startingTabs.add(tab.tabId);
     try {
       // Locked from /clear to the briefing, so nothing typed lands in between.

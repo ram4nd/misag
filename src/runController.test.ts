@@ -60,6 +60,10 @@ const tab: Tab = { tabId: "t1" };
 let shownRuns: number[][];
 /** Each tab title the controller gave a tab, as "tabId: title". */
 let retitled: string[];
+/** The tab ▶ starts a flow in, or null when no tab is open. */
+let activeTab: Tab | null;
+/** Each error the flows box showed. */
+let boxErrors: (string | null)[];
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -78,12 +82,14 @@ beforeEach(() => {
   backend.tabTitles = [];
   shownRuns = [];
   retitled = [];
+  activeTab = tab;
+  boxErrors = [];
   backend.started = { runId: 7, clear: false, prompt: "Review the diff" };
   runs = createRunController<Tab>({
-    flows: { showRuns: (here) => shownRuns.push(here.map((r) => r.id)), showBoxError: () => {}, reload: async () => {} },
+    flows: { showRuns: (here) => shownRuns.push(here.map((r) => r.id)), showBoxError: (e) => boxErrors.push(e), reload: async () => {} },
     errorText: String,
     tabs: () => [tab],
-    active: () => tab,
+    active: () => activeTab,
     label: () => "tab 1",
     busy: () => busy,
     waitsInBackground: () => background,
@@ -105,6 +111,17 @@ afterEach(() => {
 });
 
 const flow = { id: 1, name: "Review", unconfirmed: false } as Flow;
+
+describe("starting a flow", () => {
+  test("with no tab open says to start Claude in a folder first", async () => {
+    activeTab = null;
+    await runs.start(flow);
+    expect(boxErrors).toEqual([
+      "Flows run in a Claude session: start one by picking a folder in your worktree, then press ▶ again.",
+    ]);
+    expect(backend.calls).not.toContain("flow_start");
+  });
+});
 
 describe("a flow sending a prompt", () => {
   test("clears what the person typed first", async () => {
