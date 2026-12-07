@@ -383,6 +383,8 @@ body.resizing-flow-panel, body.resizing-flow-panel * { cursor: col-resize !impor
 .flow-editor .run-bar .run-error[hidden] { display: none; }
 .flow-editor .drawflow .drawflow-node.current { box-shadow: 0 0 0 3px var(--accent); }
 .flow-editor .run-bar.manual ~ .workspace .drawflow-node.current, .flow-editor .run-bar.attention ~ .workspace .drawflow-node.current { box-shadow: 0 0 0 3px #e8710a; }
+/* A tab whose Claude finished while it was not in view. */
+.tab.finished:not(.needs-you) .name::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 /* A tab whose flow run waits for the person. */
 .tab.needs-you .name::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #e8710a; vertical-align: middle; }
 

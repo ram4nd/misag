@@ -1333,6 +1333,56 @@ describe("tab icons", () => {
     expect(sounds.played).toEqual(["pop", "pop"]);
   });
 
+  test("a tab that finishes in the background is marked until it is shown", async () => {
+    storedSettings = { ...DEFAULTS, finishSound: "chime" };
+    await startApp();
+    await clickClaude();
+    await clickClaude();
+    turn(0);
+    await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
+    expect(tabs().map((t) => t.classList.contains("finished"))).toEqual([true, false]);
+    // A redraw keeps the mark.
+    await clickTerminal();
+    expect(tabs().map((t) => t.classList.contains("finished"))).toEqual([true, false, false]);
+    tabs()[0].click();
+    expect(tabs().map((t) => t.classList.contains("finished"))).toEqual([false, false, false]);
+  });
+
+  test("the shown tab is not marked while the window has focus", async () => {
+    storedSettings = { ...DEFAULTS, finishSound: "chime" };
+    await startApp();
+    await clickClaude();
+    turn();
+    await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
+    expect(sounds.played).toEqual(["chime"]);
+    expect(tabs()[0].classList.contains("finished")).toBe(false);
+  });
+
+  test("the shown tab finishing while the window is unfocused is marked until the window gets focus", async () => {
+    storedSettings = { ...DEFAULTS, finishSound: "chime" };
+    await startApp();
+    await clickClaude();
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    turn();
+    await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
+    expect(tabs()[0].classList.contains("finished")).toBe(true);
+    focus.mockReturnValue(true);
+    window.dispatchEvent(new FocusEvent("focus"));
+    expect(tabs()[0].classList.contains("finished")).toBe(false);
+  });
+
+  test("closing a marked tab and opening another leaves no mark", async () => {
+    storedSettings = { ...DEFAULTS, finishSound: "chime" };
+    await startApp();
+    await clickClaude();
+    await clickClaude();
+    turn(0);
+    await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
+    tabs()[0].querySelector<HTMLButtonElement>(".x")!.click();
+    await clickClaude();
+    expect(tabs().some((t) => t.classList.contains("finished"))).toBe(false);
+  });
+
   test("a sound that cannot play says so once in a notice", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     storedSettings = { ...DEFAULTS, finishSound: "chime" };

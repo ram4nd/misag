@@ -15,7 +15,7 @@ function session(id: number, over: Partial<Session> = {}): Session {
   return {
     tabId: `t${id}`, run: { kind: "terminal", command: null, claudeSession: null },
     id, starts: 1, name: `shell ${id}`, renamed: false, busy: false, background: null, turnStarted: 0,
-    shownBusy: false, finishSettle: null, finishAfter: null, term: {} as WTerm, el: document.createElement("div"),
+    shownBusy: false, finishSettle: null, finishAfter: null, attention: false, term: {} as WTerm, el: document.createElement("div"),
     exited: false, closing: false, skipsPermissions: false, inClaude: false, claudeOpen: null, resumingUntil: 0,
     ...over,
   };
@@ -32,7 +32,7 @@ function stubOptions(signal: AbortSignal) {
     updateTab: vi.fn(),
     activeChanged: vi.fn(),
     scheduleSave: vi.fn(),
-    playFinish: vi.fn(),
+    finished: vi.fn(),
   };
 }
 let opts: ReturnType<typeof stubOptions>;
@@ -178,7 +178,7 @@ describe("poll", () => {
     expect(opts.updateTab).not.toHaveBeenCalled();
     expect(opts.activeChanged).not.toHaveBeenCalled();
     expect(opts.scheduleSave).not.toHaveBeenCalled();
-    expect(opts.playFinish).not.toHaveBeenCalled();
+    expect(opts.finished).not.toHaveBeenCalled();
   });
 
   test("nothing is checked after the signal aborted", async () => {

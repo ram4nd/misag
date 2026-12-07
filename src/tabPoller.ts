@@ -66,8 +66,8 @@ export interface TabPollerOptions {
    */
   activeChanged(): void;
   scheduleSave(): void;
-  /** Plays the finish sound chosen in the settings. */
-  playFinish(): void;
+  /** Claude in the tab finished: plays the finish sound chosen in the settings and marks the tab. */
+  finished(s: Session): void;
 }
 
 export interface TabPoller {
@@ -142,7 +142,7 @@ export function createTabPoller(opts: TabPollerOptions): TabPoller {
           s.background = since;
           opts.updateTab(s);
         }
-        if (background && confirmFinish(s, check)) opts.playFinish();
+        if (background && confirmFinish(s, check)) opts.finished(s);
         if (cwds[id]) s.liveCwd = cwds[id];
         if (s.liveCwd === before.dir && s.claudeOpen === before.claude) continue;
         changed = true;

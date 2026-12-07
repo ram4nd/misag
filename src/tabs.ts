@@ -88,6 +88,8 @@ export interface Tabs {
   /** Fits the active terminal, unless a page is shown over it. */
   fitShown(): void;
   focusActive(): void;
+  /** Claude in the tab finished: marks the tab for attention until it is shown, unless it is in view now. */
+  markFinished(s: Session): void;
   /** Drops the finishes the tabs were waiting to confirm. */
   dispose(): void;
 }
@@ -124,6 +126,8 @@ export function createTabs(opts: TabsOptions): Tabs {
     () => bar.querySelectorAll<HTMLElement>('.icon[data-kind="loader"]').forEach(spin),
     { signal },
   );
+  // The shown tab is seen once the window comes back.
+  window.addEventListener("focus", () => seeActive(), { signal });
   const sessions: Session[] = [];
   let active: Session | null = null;
   let counter = 0;
@@ -144,7 +148,7 @@ export function createTabs(opts: TabsOptions): Tabs {
       run.kind === "claude" ? `Claude ${++counter}` : run.command?.split(" ")[0] || `shell ${++counter}`;
     const s: Session = {
       tabId: spawnOpts.tabId ?? crypto.randomUUID(), run,
-      id: null, starts: 0, term, el, exited: false, closing: false, busy: false, background: null, turnStarted: 0, shownBusy: false, finishSettle: null, finishAfter: null, skipsPermissions: false, inClaude: false,
+      id: null, starts: 0, term, el, exited: false, closing: false, busy: false, background: null, turnStarted: 0, shownBusy: false, finishSettle: null, finishAfter: null, attention: false, skipsPermissions: false, inClaude: false,
       claudeOpen: run.kind === "terminal" ? run.claudeSession : null, resumingUntil: 0,
       renamed: spawnOpts.renamed ?? Boolean(spawnOpts.name),
       cwd: spawnOpts.cwd || undefined,
@@ -379,6 +383,25 @@ export function createTabs(opts: TabsOptions): Tabs {
     });
   }
 
+  /** Whether the person can see the tab's terminal: it is the active tab, no page is over it, and the window has focus. */
+  function inView(s: Session): boolean {
+    return s === active && pages.shown() === null && document.hasFocus();
+  }
+
+  /** Claude in the tab finished: the tab is marked for attention, unless it is in view. */
+  function markFinished(s: Session) {
+    if (s.closing || inView(s)) return;
+    s.attention = true;
+    bar.children[sessions.indexOf(s)]?.classList.add("finished");
+  }
+
+  /** Drops the attention mark of the tab in view, if any. */
+  function seeActive() {
+    if (!active?.attention || !inView(active)) return;
+    active.attention = false;
+    bar.children[sessions.indexOf(active)]?.classList.remove("finished");
+  }
+
   function showActive() {
     const shown = pages.shown() !== null;
     sessions.forEach((o, i) => {
@@ -389,6 +412,7 @@ export function createTabs(opts: TabsOptions): Tabs {
     });
     pages.markActive();
     runs.show();
+    seeActive();
   }
 
   function showTerminal() {
@@ -477,6 +501,7 @@ export function createTabs(opts: TabsOptions): Tabs {
         tab.classList.toggle("active", s === active && pages.shown() === null);
         tab.classList.toggle("exited", s.exited);
         tab.classList.toggle("busy", showsBusy(s));
+        tab.classList.toggle("finished", s.attention);
 
         const name = document.createElement("span");
         name.className = "name";
@@ -671,6 +696,7 @@ export function createTabs(opts: TabsOptions): Tabs {
       if (pages.shown() === null) active?.term.fit();
     },
     focusActive: () => active?.term.focus(),
+    markFinished,
     dispose: () => sessions.forEach(cancelFinish),
   };
 }

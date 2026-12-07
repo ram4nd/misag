@@ -31,6 +31,8 @@ export interface Session {
   finishSettle: ReturnType<typeof setTimeout> | null;
   /** A finish is due: the first tab check numbered higher than this confirms it (see `confirmFinish`); null when none is. */
   finishAfter: number | null;
+  /** Claude finished while the tab was not in view, and the tab has not been shown since. */
+  attention: boolean;
   /** Directory the tab was opened in; saves use its live directory when they can. */
   cwd?: string;
   /** The process's current directory, last time it was checked. */

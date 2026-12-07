@@ -270,7 +270,10 @@ function build(lifetime: AbortController): () => void {
     updateTab: tabs.updateTab,
     activeChanged,
     scheduleSave: () => layout.schedule(),
-    playFinish: settings.playFinish,
+    finished: (s) => {
+      settings.playFinish();
+      tabs.markFinished(s);
+    },
   });
   const layout = createLayoutStore({
     signal,
