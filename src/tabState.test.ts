@@ -77,7 +77,8 @@ describe("a tab's label and tooltip", () => {
     expect(tabLabel(tab({ cwd: "/home/u/work", name: "build", renamed: true }), "/home/u")).toBe("build");
   });
 
-  test("the tooltip adds the folder, background waiting when idle, and skipped permissions", () => {
+  test("the tooltip adds the folder, background waiting when idle, an unseen finish, and skipped permissions", () => {
+    expect(tabTitle({ ...tab({}), attention: true })).toBe("Claude 1\n(Claude finished; not seen yet)");
     expect(tabTitle(tab({ cwd: "/w" }))).toBe("Claude 1\n/w");
     expect(tabTitle(tab({ background: 150 }))).toBe("Claude 1\n(Claude is waiting on background tasks)");
     expect(tabTitle(tab({ background: 150, busy: true }))).toBe("Claude 1");

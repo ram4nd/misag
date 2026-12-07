@@ -392,14 +392,14 @@ export function createTabs(opts: TabsOptions): Tabs {
   function markFinished(s: Session) {
     if (s.closing || inView(s)) return;
     s.attention = true;
-    bar.children[sessions.indexOf(s)]?.classList.add("finished");
+    updateTab(s);
   }
 
   /** Drops the attention mark of the tab in view, if any. */
   function seeActive() {
     if (!active?.attention || !inView(active)) return;
     active.attention = false;
-    bar.children[sessions.indexOf(active)]?.classList.remove("finished");
+    updateTab(active);
   }
 
   function showActive() {
@@ -658,6 +658,7 @@ export function createTabs(opts: TabsOptions): Tabs {
     const title = tabTitle(s);
     if (tab.title !== title) tab.title = title;
     tab.classList.toggle("busy", showsBusy(s));
+    tab.classList.toggle("finished", s.attention);
     const text = label(s);
     if (name.textContent !== text) name.textContent = text;
     // Replaced only when its kind changes: Claude retitles the tab on every spinner frame, and rebuilding the icon each time is wasted work.

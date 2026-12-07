@@ -181,6 +181,17 @@ describe("poll", () => {
     expect(opts.finished).not.toHaveBeenCalled();
   });
 
+  test("a confirmed finish reports its tab once", async () => {
+    const done = session(1, { run: { kind: "claude", claudeSession: "s" }, finishAfter: 0 });
+    const idle = session(2, { run: { kind: "claude", claudeSession: "s" } });
+    list = [done, idle];
+    answer({ pty_cwds: {}, claude_open_sessions: {}, background_tabs: {} });
+    await poller.poll();
+    await poller.poll();
+    expect(opts.finished).toHaveBeenCalledTimes(1);
+    expect(opts.finished).toHaveBeenCalledWith(done);
+  });
+
   test("nothing is checked after the signal aborted", async () => {
     list = [session(1)];
     lifetime.abort();
