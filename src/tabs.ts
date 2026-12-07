@@ -95,6 +95,9 @@ export interface Tabs {
 }
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+/** The icons a tab can show, kept in its icon's `data-kind`. */
+type IconKind = "loader" | "finished" | "claude" | "terminal";
 /** The animation each loader runs, so a change to reduced motion can replace it. */
 const spins = new WeakMap<HTMLElement, Animation>();
 
@@ -622,7 +625,7 @@ export function createTabs(opts: TabsOptions): Tabs {
    * Which icon the tab shows: a loader while Claude works in it, a dot while a finish
    * of its Claude has not been seen, Claude's while Claude runs in it, else a terminal.
    */
-  function iconKind(s: Session): "loader" | "finished" | "claude" | "terminal" {
+  function iconKind(s: Session): IconKind {
     if (showsBusy(s)) return "loader";
     if (s.attention) return "finished";
     return s.run.kind === "claude" || s.inClaude ? "claude" : "terminal";
@@ -668,7 +671,8 @@ export function createTabs(opts: TabsOptions): Tabs {
     const text = label(s);
     if (name.textContent !== text) name.textContent = text;
     // Replaced only when its kind changes: Claude retitles the tab on every spinner frame, and rebuilding the icon each time is wasted work.
-    if ((mark as HTMLElement).dataset.kind !== iconKind(s)) mark.replaceWith(tabIcon(s));
+    const kind: IconKind = iconKind(s);
+    if ((mark as HTMLElement).dataset.kind !== kind) mark.replaceWith(tabIcon(s));
   }
 
   /** The active tab's current directory, so a new tab opens next to it. */

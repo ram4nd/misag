@@ -15,14 +15,14 @@ import {
   type TabState,
 } from "./tabState";
 
-type Tab = TabState & { name: string; renamed: boolean; cwd?: string; liveCwd?: string; skipsPermissions: boolean };
+type Tab = TabState & { name: string; renamed: boolean; cwd?: string; liveCwd?: string; skipsPermissions: boolean; attention: boolean };
 
 /** An idle Claude tab whose latest turn began at 100 ms. */
 function tab(over: Partial<Tab> = {}): Tab {
   return {
     run: { kind: "claude", claudeSession: "s" },
     exited: false, busy: false, background: null, turnStarted: 100, inClaude: false,
-    shownBusy: false, finishSettle: null, finishAfter: null,
+    shownBusy: false, finishSettle: null, finishAfter: null, attention: false,
     name: "Claude 1", renamed: false, skipsPermissions: false,
     ...over,
   };
@@ -78,7 +78,7 @@ describe("a tab's label and tooltip", () => {
   });
 
   test("the tooltip adds the folder, background waiting when idle, an unseen finish, and skipped permissions", () => {
-    expect(tabTitle({ ...tab({}), attention: true })).toBe("Claude 1\n(Claude finished; not seen yet)");
+    expect(tabTitle(tab({ attention: true }))).toBe("Claude 1\n(Claude finished; not seen yet)");
     expect(tabTitle(tab({ cwd: "/w" }))).toBe("Claude 1\n/w");
     expect(tabTitle(tab({ background: 150 }))).toBe("Claude 1\n(Claude is waiting on background tasks)");
     expect(tabTitle(tab({ background: 150, busy: true }))).toBe("Claude 1");

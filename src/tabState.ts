@@ -88,7 +88,7 @@ export function tabLabel(s: Pick<Session, "liveCwd" | "cwd" | "renamed" | "name"
  * The tab's tooltip: its title and directory, whether Claude only waits on
  * background tasks or finished out of view, and a warning while Claude runs tools without asking.
  */
-export function tabTitle(s: TabState & Pick<Session, "liveCwd" | "cwd" | "name" | "skipsPermissions"> & Partial<Pick<Session, "attention">>): string {
+export function tabTitle(s: TabState & Pick<Session, "liveCwd" | "cwd" | "name" | "skipsPermissions" | "attention">): string {
   const dir = tabDir(s);
   let text = dir ? `${s.name}\n${dir}` : s.name;
   if (waitsInBackground(s) && !claudeWorking(s)) text += "\n(Claude is waiting on background tasks)";

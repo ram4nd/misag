@@ -1392,9 +1392,21 @@ describe("tab icons", () => {
     // The window getting focus back while the page is shown is not seeing the tab.
     window.dispatchEvent(new FocusEvent("focus"));
     expect(marked(tabs()[0])).toBe(true);
-    tabs()[0].click();
+    tabs().at(-1)!.querySelector<HTMLButtonElement>(".x")!.click();
     expect(marked(tabs()[0])).toBe(false);
     expect(tabs()[0].title).not.toContain("Claude finished");
+  });
+
+  test("clicking the tab behind a page shows it and clears its mark", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    await startApp();
+    await clickClaude();
+    turn();
+    document.querySelector<HTMLButtonElement>("#open-settings")!.click();
+    await settle();
+    await vi.advanceTimersByTimeAsync(FINISH_SOUND_MAX_MS);
+    tabs()[0].click();
+    expect(marked(tabs()[0])).toBe(false);
   });
 
   test("the window getting focus back does not clear the mark of a tab that is not shown", async () => {
@@ -1409,6 +1421,7 @@ describe("tab icons", () => {
   });
 
   test("closing a tab whose finish is due marks no tab", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
     await startApp();
     await clickClaude();
     await clickClaude();
