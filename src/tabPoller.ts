@@ -60,8 +60,11 @@ export interface TabPollerOptions {
   tabs(): readonly Session[];
   /** Refreshes the tab's label, tooltip and icon. */
   updateTab(s: Session): void;
-  /** Marks again which sessions the tabs have open in the Session history box. */
-  showHistory(): void;
+  /**
+   * A tab's folder or Claude session changed: the parts that follow the tabs catch up
+   * (the Session history box marks which sessions are open, the Git box follows the active tab's folder).
+   */
+  activeChanged(): void;
   scheduleSave(): void;
   /** Plays the finish sound chosen in the settings. */
   playFinish(): void;
@@ -146,7 +149,7 @@ export function createTabPoller(opts: TabPollerOptions): TabPoller {
         opts.updateTab(s);
       }
       if (changed) {
-        opts.showHistory();
+        opts.activeChanged();
         opts.scheduleSave();
       }
     } catch (err) {

@@ -15,6 +15,7 @@ import { createNotices, type NoticeSink } from "./notices";
 import { createPages, enablePage, pageIds, showPageError, staticPage, type Page, type StaticPageId } from "./pages";
 import { createSettingsPage } from "./settingsPage";
 import { createSidebar } from "./sidebar";
+import { watchFlowPanelRoom } from "./panelWidth";
 import { createLayoutStore } from "./layoutStore";
 import { claudeLive, createTabPoller, TAB_POLL_MS } from "./tabPoller";
 import { createTabs } from "./tabs";
@@ -198,12 +199,13 @@ function build(lifetime: AbortController): () => void {
   $("#toggle-sidebar").onclick = () => {
     sidebar.setCollapsed(!sidebar.collapsed());
     reloadHistoryIfShown();
-    reloadGitIfShown();
+    pollGitIfShown();
     tabs.focusActive();
   };
 
   workspaceBox.querySelector<HTMLButtonElement>(".refresh")!.onclick = () => tree.reload();
   workspaceBox.querySelector<HTMLButtonElement>(".configure")!.onclick = () => pageTabs.open("workspace");
+  watchFlowPanelRoom(signal);
   const flowsBox = $<HTMLElement>("#flows-box");
   const flows = createFlows({
     box: flowsBox,
@@ -244,7 +246,7 @@ function build(lifetime: AbortController): () => void {
     loadSettings: (p) => settings.loadInto(p),
   });
   /** A tab was shown, closed or moved to another folder: the boxes that follow the tabs catch up. */
-  const showActiveChange = () => {
+  const activeChanged = () => {
     sessionHistory.redraw();
     if (gitShown()) gitLog.follow();
   };
@@ -259,14 +261,14 @@ function build(lifetime: AbortController): () => void {
     checks: () => poller.checks(),
     watchHookReport: (s, since, startNo) => poller.watchHookReport(s, since, startNo),
     scheduleSave: () => layout.schedule(),
-    showHistory: showActiveChange,
+    activeChanged,
   });
   const poller = createTabPoller({
     signal,
     notices,
     tabs: () => tabs.list,
     updateTab: tabs.updateTab,
-    showHistory: showActiveChange,
+    activeChanged,
     scheduleSave: () => layout.schedule(),
     playFinish: settings.playFinish,
   });
@@ -343,8 +345,8 @@ function build(lifetime: AbortController): () => void {
   const gitBox = $<HTMLElement>("#git-box");
   /** Whether the Git box can be seen: open, with the sidebar shown, in a visible window. */
   const gitShown = () => !gitBox.classList.contains("collapsed") && !sidebar.collapsed() && !document.hidden;
-  const reloadGitIfShown = () => {
-    if (gitShown()) void gitLog.reload();
+  const pollGitIfShown = () => {
+    if (gitShown()) gitLog.poll();
   };
   const gitLog = createGitLog({
     box: gitBox,
@@ -352,14 +354,14 @@ function build(lifetime: AbortController): () => void {
       const s = tabs.active();
       return s ? tabDir(s) : undefined;
     },
-    list: (dir, limit) => invoke<GitLog>("git_log", { dir, limit }),
+    list: (dir, limit, known) => invoke<GitLog>("git_log", { dir, limit, known }),
     errorText,
     folderLabel: (path) => folderLabel(path, home),
   });
   gitBox.querySelector<HTMLButtonElement>(".refresh")!.onclick = () => void gitLog.reload();
   const toolboxes = setupToolboxes(sidebarEl, (box) => {
     if (box === historyBox) reloadHistoryIfShown();
-    if (box === gitBox) reloadGitIfShown();
+    if (box === gitBox) pollGitIfShown();
   });
   $<HTMLButtonElement>("#settings .reset-sidebar").onclick = () => {
     toolboxes.reset();
@@ -367,7 +369,7 @@ function build(lifetime: AbortController): () => void {
   };
   historyBox.querySelector<HTMLButtonElement>(".refresh")!.onclick = () => void sessionHistory.reload();
   document.addEventListener("visibilitychange", reloadHistoryIfShown, { signal });
-  document.addEventListener("visibilitychange", reloadGitIfShown, { signal });
+  document.addEventListener("visibilitychange", pollGitIfShown, { signal });
 
   tabs.render();
   notices.render();
@@ -399,7 +401,7 @@ function build(lifetime: AbortController): () => void {
     // `misag flow import` adds flows without telling the app.
     setInterval(() => void flows.refresh(), TAB_POLL_MS),
     setInterval(reloadHistoryIfShown, HISTORY_POLL_MS),
-    setInterval(reloadGitIfShown, GIT_POLL_MS),
+    setInterval(pollGitIfShown, GIT_POLL_MS),
   ];
   layout
     .restore()

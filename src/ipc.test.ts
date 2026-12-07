@@ -20,7 +20,7 @@ const FLOW: Record<keyof Flow, true> = { id: true, name: true, archived: true, c
 const PAGE: Record<keyof Page, true> = { sessions: true, more: true, unreadable: true };
 const PAST: Record<keyof Past, true> = { id: true, title: true, cwd: true, modified: true, pinned: true };
 
-const LOG: Record<keyof Log, true> = { repo: true, branch: true, commits: true, more: true };
+const LOG: Record<keyof Log, true> = { repo: true, branch: true, head: true, unchanged: true, commits: true, more: true };
 const COMMIT: Record<keyof Commit, true> = { hash: true, short: true, author: true, time: true, subject: true };
 
 const fields = (o: object) => Object.keys(o).sort();

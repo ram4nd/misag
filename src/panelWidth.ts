@@ -11,7 +11,10 @@ const CANVAS_MIN = 240;
 
 const handles = () => document.querySelectorAll<HTMLElement>(".flow-editor .side-resizer");
 
-/** The room for the panel in the editor shown (its workspace is laid out), or in the window while none is. */
+/**
+ * The room for the panel in the editor shown (its workspace is laid out), or else in the
+ * window: an upper bound, as the sidebar shares the window, until an editor is laid out and refitted.
+ */
 function room(): number {
   for (const handle of handles()) {
     const workspace = handle.parentElement;
@@ -36,10 +39,16 @@ function panelEdge(): ResizableEdge {
       show: (px) => document.documentElement.style.setProperty("--flow-panel-width", `${px}px`),
       handles,
     });
-    // Lives as long as the page: the width is shared, and editors come and go.
-    window.addEventListener("resize", () => edge?.refresh());
   }
   return edge;
+}
+
+/**
+ * Refits the panel whenever the window is resized, until `signal` aborts (the app's
+ * lifetime, see `boot` in main.ts). The width itself is shared by every editor, which come and go.
+ */
+export function watchFlowPanelRoom(signal: AbortSignal) {
+  window.addEventListener("resize", () => edge?.refresh(), { signal });
 }
 
 /** Lets `handle`, the flow panel's left edge, be dragged (or moved with the keyboard) to resize the panel. */

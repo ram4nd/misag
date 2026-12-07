@@ -630,6 +630,8 @@ mod tests {
             "gitLog": git::Log {
                 repo: Some("/p".into()),
                 branch: Some("main".into()),
+                head: Some("a".repeat(40)),
+                unchanged: false,
                 commits: vec![git::Commit {
                     hash: "a".repeat(40),
                     short: "aaaaaaa".into(),

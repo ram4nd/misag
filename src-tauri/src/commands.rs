@@ -875,10 +875,11 @@ pub fn fs_list(dir: String) -> Result<crate::files::Listing, CommandError> {
     Ok(crate::files::list(&dir)?)
 }
 
-/// The newest `limit` commits of the git repository `dir` is in, for the Git box.
+/// The newest `limit` commits of the git repository `dir` is in, for the Git box;
+/// not read again while HEAD is still the `known` commit.
 #[tauri::command(async)]
-pub fn git_log(dir: String, limit: usize) -> Result<crate::git::Log, CommandError> {
-    Ok(crate::git::log(&dir, limit)?)
+pub fn git_log(dir: String, limit: usize, known: Option<String>) -> Result<crate::git::Log, CommandError> {
+    Ok(crate::git::log(&dir, limit, known.as_deref())?)
 }
 
 /// The pinned conversations Claude saved, then the newest `limit` others, for the

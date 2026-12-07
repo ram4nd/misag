@@ -18,6 +18,10 @@ export interface Log {
   repo: string | null;
   /** The checked-out branch, or null when HEAD is detached. */
   branch: string | null;
+  /** The commit HEAD points at, or null before the first commit. */
+  head: string | null;
+  /** HEAD is still the `known` commit asked about, so `commits` and `more` were not read again. */
+  unchanged: boolean;
   commits: Commit[];
   /** There are older commits. */
   more: boolean;
@@ -31,8 +35,8 @@ export interface GitLogOptions {
   box: HTMLElement;
   /** The active tab's folder, or undefined when no tab is open or its folder is not known yet. */
   dir(): string | undefined;
-  /** Lists the newest `limit` commits of the repository `dir` is in. */
-  list(dir: string, limit: number): Promise<Log>;
+  /** Lists the newest `limit` commits of the repository `dir` is in; not again while HEAD is still `known`. */
+  list(dir: string, limit: number, known?: string): Promise<Log>;
   errorText(err: unknown): string;
   /** How the box names the repository's folder. */
   folderLabel(path: string): string;
@@ -43,7 +47,12 @@ export interface GitLog {
   follow(): void;
   /** Reads the commits again. */
   reload(): Promise<void>;
+  /** Reads the commits again, unless a read is still running (the timer's read). */
+  poll(): void;
 }
+
+/** How a read ended: shown, failed (and shown as failed), or overtaken by a later read. */
+type Read = "ok" | "failed" | "stale";
 
 /** The Git toolbox: the newest commits of the repository the active tab's folder is in. */
 export function createGitLog(opts: GitLogOptions): GitLog {
@@ -55,12 +64,16 @@ export function createGitLog(opts: GitLogOptions): GitLog {
   /** The folder last read (or being read), and what it gave. */
   let dir: string | undefined;
   let log: Log | null = null;
+  /** The limit `log` was read with, so a poll at that limit can ask whether HEAD moved. */
+  let readLimit = 0;
   let failure: string | null = null;
   let limit = PAGE_SIZE;
   /** What is on screen, so a read that changes nothing leaves the rows alone. */
   let rendered = "";
   /** Counts reads, so an answer overtaken by a later read is dropped. */
   let reads = 0;
+  /** Reads still running. */
+  let pending = 0;
   /** The failure last logged, so one that lasts is not logged on every poll. */
   let logged: string | null = null;
 
@@ -77,7 +90,8 @@ export function createGitLog(opts: GitLogOptions): GitLog {
 
   function render() {
     const commits = log?.commits ?? [];
-    const state = JSON.stringify([dir, log, failure, commits.map((c) => age(c.time))]);
+    // HEAD and the count stand for the commits; ages are included, so they stay current.
+    const state = JSON.stringify([dir, log?.repo, log?.branch, log?.head, log?.more, commits.length, failure, commits.map((c) => age(c.time))]);
     if (state === rendered) return;
     rendered = state;
     list.replaceChildren(...commits.map(row));
@@ -97,7 +111,7 @@ export function createGitLog(opts: GitLogOptions): GitLog {
     hint.hidden = !message || !error.hidden;
   }
 
-  async function reload(): Promise<boolean> {
+  async function reload(): Promise<Read> {
     const read = ++reads;
     const next = opts.dir();
     if (next !== dir) {
@@ -109,24 +123,31 @@ export function createGitLog(opts: GitLogOptions): GitLog {
     }
     if (dir === undefined) {
       render();
-      return true;
+      return "ok";
     }
+    // Only a read of the same commits can be skipped while HEAD stays put.
+    const known = log?.head && readLimit === limit ? log.head : undefined;
+    const asked = limit;
+    pending++;
     try {
-      const got = await opts.list(dir, limit);
-      if (read !== reads) return true;
+      const got = await opts.list(dir, limit, known);
+      if (read !== reads) return "stale";
       logged = null;
-      log = got;
+      log = got.unchanged && log ? { ...got, commits: log.commits, more: log.more } : got;
+      readLimit = asked;
       failure = null;
       render();
-      return true;
+      return "ok";
     } catch (err) {
-      if (read !== reads) return false;
+      if (read !== reads) return "stale";
       const message = `Commits could not be read: ${opts.errorText(err)}. The reload button tries again.`;
       if (message !== logged) console.error("misag: could not read the git log", err);
       logged = message;
       failure = message;
       render();
-      return false;
+      return "failed";
+    } finally {
+      pending--;
     }
   }
 
@@ -134,7 +155,8 @@ export function createGitLog(opts: GitLogOptions): GitLog {
     loadMore.disabled = true;
     limit += PAGE_SIZE;
     try {
-      if (!(await reload())) limit = Math.max(PAGE_SIZE, limit - PAGE_SIZE);
+      // A read overtaken by a later one (which asked for this page too) keeps it.
+      if ((await reload()) === "failed") limit = Math.max(PAGE_SIZE, limit - PAGE_SIZE);
     } finally {
       loadMore.disabled = false;
     }
@@ -146,6 +168,10 @@ export function createGitLog(opts: GitLogOptions): GitLog {
     },
     reload: async () => {
       await reload();
+    },
+    poll: () => {
+      // A slow repository would otherwise pile up reads, one every poll.
+      if (!pending) void reload();
     },
   };
 }

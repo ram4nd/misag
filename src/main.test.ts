@@ -297,6 +297,8 @@ type Past = { id: string; title: string; cwd: string; modified: number; pinned?:
 let pastSessions: Past[];
 /** What git_log answers per folder; other folders are outside any repository. */
 let gitLogs: Record<string, GitLog>;
+/** Gates the next git_log calls for a folder wait on, one each, in order. */
+let gitGates: Record<string, Promise<void>[]>;
 /** How many transcripts claude_history reports it could not read. */
 let historyUnreadable: number;
 /** The sessions pinned with claude_session_pin, listed first by claude_history. */
@@ -541,6 +543,7 @@ beforeEach(() => {
   clearStates = [];
   pastSessions = [];
   gitLogs = {};
+  gitGates = {};
   historyUnreadable = 0;
   pinnedSessions = new Set();
   historyGates = [];
@@ -608,9 +611,19 @@ beforeEach(() => {
       });
     }
     if (cmd === "git_log") {
-      const { dir, limit } = args as { dir: string; limit: number };
-      const log = gitLogs[dir] ?? { repo: null, branch: null, commits: [], more: false };
-      return { ...log, commits: log.commits.slice(0, limit), more: log.more || log.commits.length > limit };
+      const { dir, limit, known } = args as { dir: string; limit: number; known?: string };
+      const gate = gitGates[dir]?.shift() ?? Promise.resolve();
+      // Read when called, answered when the gate opens.
+      const log = gitLogs[dir] ?? { repo: null, branch: null, head: null, unchanged: false, commits: [], more: false };
+      const head = log.commits[0]?.hash ?? null;
+      const answer =
+        log.repo && head && known === head
+          ? { ...log, head, unchanged: true, commits: [], more: false }
+          : { ...log, head, unchanged: false, commits: log.commits.slice(0, limit), more: log.more || log.commits.length > limit };
+      return gate.then(() => {
+        if (failing.has(cmd)) throw `${cmd} failed`;
+        return answer;
+      });
     }
     if (cmd === "claude_session_pin") {
       const { id, pinned } = args as { id: string; pinned: boolean };
@@ -974,17 +987,20 @@ describe("tab icons", () => {
   });
 
   /** Records the Web Animations API calls (jsdom has none) while `body` runs. */
-  async function withAnimate(body: (made: { el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; startTime: number | null }[]) => Promise<void>) {
-    const made: { el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; startTime: number | null }[] = [];
+  type Made = { el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; startTime: number | null; cancelled: boolean };
+  async function withAnimate(body: (made: Made[]) => Promise<void>) {
+    const made: Made[] = [];
     const proto = Element.prototype as unknown as Record<string, unknown>;
     proto.animate = function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
-      const entry = { el: this, keyframes, options, startTime: null as number | null };
+      const entry = { el: this, keyframes, options, startTime: null as number | null, cancelled: false };
       made.push(entry);
       return {
         set startTime(t: number | null) {
           entry.startTime = t;
         },
-        cancel() {},
+        cancel() {
+          entry.cancelled = true;
+        },
       } as unknown as Animation;
     };
     try {
@@ -1027,6 +1043,38 @@ describe("tab icons", () => {
       expect(pulse.keyframes.at(-1)).toEqual({ opacity: 0.35 });
       expect(pulse.options).toMatchObject({ duration: 1600, iterations: Infinity, direction: "alternate" });
       expect(pulse.startTime).toBe(0);
+    });
+  });
+
+  test("a running loader switches between spinning and pulsing when reduced motion is turned on or off", async () => {
+    let reduce = false;
+    const listeners: (() => void)[] = [];
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () =>
+        ({
+          get matches() {
+            return reduce;
+          },
+          addEventListener: (_: string, l: () => void) => listeners.push(l),
+        }) as unknown as MediaQueryList,
+    });
+    onTestFinished(() => {
+      delete (window as Partial<Window>).matchMedia;
+    });
+    await withAnimate(async (made) => {
+      await startApp();
+      await clickClaude();
+      terms()[0].onTitle!("◐ Claude Code");
+      const loader = tabs()[0].querySelector(".icon")!;
+      const of = () => made.filter((m) => m.el === loader);
+      expect(of()).toHaveLength(1);
+      reduce = true;
+      for (const l of listeners) l();
+      expect(of()).toHaveLength(2);
+      expect(of()[0].cancelled).toBe(true);
+      expect(of()[1].keyframes.at(-1)).toEqual({ opacity: 0.35 });
+      expect(of()[1].startTime).toBe(0);
     });
   });
 
@@ -6162,8 +6210,8 @@ describe("git log", () => {
 
   beforeEach(() => {
     gitLogs = {
-      "/home/me/work": { repo: "/home/me/work", branch: "main", commits: [commit(3), commit(2), commit(1)], more: false },
-      "/home/me/other": { repo: "/home/me/other", branch: null, commits: [commit(9)], more: false },
+      "/home/me/work": { repo: "/home/me/work", branch: "main", head: null, unchanged: false, commits: [commit(3), commit(2), commit(1)], more: false },
+      "/home/me/other": { repo: "/home/me/other", branch: null, head: null, unchanged: false, commits: [commit(9)], more: false },
     };
   });
 
@@ -6237,6 +6285,189 @@ describe("git log", () => {
     await settle();
     expect(error().hidden).toBe(true);
     expect(subjects()).toEqual(["Commit 3", "Commit 2", "Commit 1"]);
+  });
+
+  /** Opens a Claude tab in each folder (the last one active) and lets the box read. */
+  async function openIn(...dirs: string[]) {
+    await openClaudeTabs(dirs.length);
+    liveCwds = Object.fromEntries(dirs.map((d, i) => [i + 1, d]));
+    await vi.advanceTimersByTimeAsync(TAB_POLL_MS);
+    await settle();
+  }
+  const gate = (dir: string) => {
+    let open!: () => void;
+    (gitGates[dir] ??= []).push(new Promise<void>((resolve) => (open = resolve)));
+    return () => open();
+  };
+
+  test("an answer for a folder the tab has left is dropped", async () => {
+    await startApp();
+    const release = gate("/home/me/work");
+    await openIn("/home/me/work", "/home/me/other");
+    tabs()[0].click();
+    await settle();
+    tabs()[1].click();
+    await settle();
+    expect(subjects()).toEqual(["Commit 9"]);
+    release();
+    await settle();
+    expect(subjects()).toEqual(["Commit 9"]);
+    expect(box().querySelector(".repo")!.textContent).toBe("other (detached)");
+  });
+
+  test("a late failure for a folder the tab has left shows no error", async () => {
+    await startApp();
+    await openIn("/home/me/work", "/home/me/other");
+    const release = gate("/home/me/work");
+    failing.add("git_log");
+    tabs()[0].click();
+    await settle();
+    failing.delete("git_log");
+    tabs()[1].click();
+    await settle();
+    failing.add("git_log");
+    release();
+    await settle();
+    failing.delete("git_log");
+    expect(error().hidden).toBe(true);
+    expect(subjects()).toEqual(["Commit 9"]);
+  });
+
+  test("the poll reads new commits, and skips while a read is still running", async () => {
+    await startApp();
+    await openIn("/home/me/work");
+    gitLogs["/home/me/work"].commits.unshift(commit(4));
+    const reads = () => callsOf("git_log").length;
+    const before = reads();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(reads()).toBe(before + 1);
+    expect(subjects()).toEqual(["Commit 4", "Commit 3", "Commit 2", "Commit 1"]);
+    const release = gate("/home/me/work");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(reads()).toBe(before + 2);
+    release();
+    await settle();
+  });
+
+  test("a poll that finds HEAD unmoved keeps the commits it has", async () => {
+    await startApp();
+    await openIn("/home/me/work");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(callsOf("git_log").at(-1)!.args).toEqual({ dir: "/home/me/work", limit: 20, known: commit(3).hash });
+    expect(subjects()).toEqual(["Commit 3", "Commit 2", "Commit 1"]);
+  });
+
+  test("a failed Load more asks for the first page again, and the button waits for its read", async () => {
+    gitLogs["/home/me/work"].commits = Array.from({ length: 25 }, (_, i) => commit(i % 10));
+    await startApp();
+    await openIn("/home/me/work");
+    const more = box().querySelector<HTMLButtonElement>(".load-more")!;
+    const release = gate("/home/me/work");
+    failing.add("git_log");
+    more.click();
+    expect(more.disabled).toBe(true);
+    release();
+    await settle();
+    expect(more.disabled).toBe(false);
+    failing.delete("git_log");
+    box().querySelector<HTMLButtonElement>(".refresh")!.click();
+    await settle();
+    expect(callsOf("git_log").at(-1)!.args).toMatchObject({ dir: "/home/me/work", limit: 20 });
+  });
+
+  test("Load more overtaken by another read keeps its page", async () => {
+    gitLogs["/home/me/work"].commits = Array.from({ length: 25 }, (_, i) => commit(i % 10));
+    await startApp();
+    await openIn("/home/me/work");
+    const release = gate("/home/me/work");
+    box().querySelector<HTMLButtonElement>(".load-more")!.click();
+    box().querySelector<HTMLButtonElement>(".refresh")!.click();
+    await settle();
+    release();
+    await settle();
+    box().querySelector<HTMLButtonElement>(".refresh")!.click();
+    await settle();
+    expect(callsOf("git_log").at(-1)!.args).toMatchObject({ limit: 40 });
+    expect(subjects()).toHaveLength(25);
+  });
+
+  test("another folder starts again from the first page", async () => {
+    gitLogs["/home/me/work"].commits = Array.from({ length: 25 }, (_, i) => commit(i % 10));
+    await startApp();
+    await openIn("/home/me/other", "/home/me/work");
+    box().querySelector<HTMLButtonElement>(".load-more")!.click();
+    await settle();
+    tabs()[0].click();
+    await settle();
+    expect(callsOf("git_log").at(-1)!.args).toMatchObject({ dir: "/home/me/other", limit: 20 });
+  });
+
+  test("closing the last tab empties the box", async () => {
+    await startApp();
+    await openIn("/home/me/work");
+    tabs()[0].querySelector<HTMLButtonElement>(".x")!.click();
+    await settle();
+    expect(subjects()).toEqual([]);
+    expect(hint().hidden).toBe(false);
+    expect(hint().textContent).toContain("Open a tab");
+    expect(box().querySelector<HTMLElement>(".repo")!.hidden).toBe(true);
+  });
+
+  test("says so when the repository has no commits yet, and hides the hint behind an error", async () => {
+    gitLogs["/home/me/work"].commits = [];
+    await startApp();
+    await openIn("/home/me/work");
+    expect(hint().textContent).toBe("No commits yet.");
+    failing.add("git_log");
+    box().querySelector<HTMLButtonElement>(".refresh")!.click();
+    await settle();
+    expect(error().hidden).toBe(false);
+    expect(hint().hidden).toBe(true);
+  });
+
+  test("an error goes away with the folder it was for", async () => {
+    await startApp();
+    await openIn("/home/me/work", "/home/me/other");
+    failing.add("git_log");
+    box().querySelector<HTMLButtonElement>(".refresh")!.click();
+    await settle();
+    expect(error().hidden).toBe(false);
+    failing.delete("git_log");
+    tabs()[0].click();
+    await settle();
+    expect(error().hidden).toBe(true);
+    expect(subjects()).toEqual(["Commit 3", "Commit 2", "Commit 1"]);
+  });
+
+  test("is not read while the window is hidden or the sidebar collapsed, and is read when shown again", async () => {
+    await startApp();
+    await openIn("/home/me/work");
+    const reads = () => callsOf("git_log").length;
+    const hidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden")!;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    try {
+      const before = reads();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(reads()).toBe(before);
+    } finally {
+      Object.defineProperty(document, "hidden", hidden);
+      delete (document as unknown as Record<string, unknown>).hidden;
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    const shown = reads();
+    expect(shown).toBeGreaterThan(0);
+    document.querySelector<HTMLButtonElement>("#toggle-sidebar")!.click();
+    const collapsed = reads();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(reads()).toBe(collapsed);
+    document.querySelector<HTMLButtonElement>("#toggle-sidebar")!.click();
+    await settle();
+    expect(reads()).toBe(collapsed + 1);
   });
 
   test("is not read while collapsed, and is read again when opened", async () => {

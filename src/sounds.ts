@@ -47,26 +47,33 @@ function stopped(ctx: AudioContext): boolean {
   return state === "closed" || state === "interrupted";
 }
 
-/** When a running context's clock was last read: its time (s) and the wall clock's (ms). */
-let mark: { ctx: AudioContext; time: number; wall: number } | null = null;
+/**
+ * When a running context's clock was last read: its time (s) and the page's monotonic
+ * clock (`performance.now()`, ms), which, like the audio clock, does not run while the
+ * system sleeps, so a sleep does not look like a stopped clock.
+ */
+let mark: { ctx: AudioContext; time: number; at: number } | null = null;
 
-/** How long the wall clock must run before a still clock counts as stopped (ms). */
+/** How long the monotonic clock must run before a slow audio clock counts as stopped (ms). */
 const STALL_MS = 1000;
+/** The audio clock counts as stopped when it ran less than this share of the monotonic clock's time. */
+const MIN_CLOCK_RATE = 0.5;
 
 /**
- * Whether the context says it runs but its clock stood still since it was last
- * read, as WebKit on macOS can leave it after a while, silent and never closed.
+ * Whether the context says it runs but, since its clock was last read (at least
+ * `STALL_MS` ago), the clock ran less than half as fast as the monotonic clock, as
+ * WebKit on macOS can leave it after a while, silent and never closed.
  */
 function stalled(ctx: AudioContext): boolean {
   if (ctx.state !== "running" || mark?.ctx !== ctx) return false;
-  const wall = Date.now() - mark.wall;
-  if (wall < STALL_MS) return false;
-  return ctx.currentTime - mark.time < wall / 2000;
+  const elapsed = performance.now() - mark.at;
+  if (elapsed < STALL_MS) return false;
+  return ctx.currentTime - mark.time < (elapsed / 1000) * MIN_CLOCK_RATE;
 }
 
 /** Reads the clock of a running context, for `stalled` to compare later. */
 function remember(ctx: AudioContext) {
-  if (ctx.state === "running") mark = { ctx, time: ctx.currentTime, wall: Date.now() };
+  if (ctx.state === "running") mark = { ctx, time: ctx.currentTime, at: performance.now() };
 }
 
 /** A new audio context, which stops being the page's context once it closes, so the next sound makes another. */
@@ -74,6 +81,8 @@ function makeContext(): AudioContext {
   const ctx = new AudioContext();
   ctx.addEventListener?.("statechange", () => {
     if (context === ctx && ctx.state === "closed") context = null;
+    // Its clock stood still while it did not run, which is no stall: it is read afresh once it runs.
+    if (mark?.ctx === ctx && ctx.state !== "running") mark = null;
   });
   return ctx;
 }
@@ -156,6 +165,7 @@ function schedule(ctx: AudioContext, name: Sound) {
 /**
  * The context to use in place of `old`: the page's, if another sound already
  * replaced `old`, or else a new one, after `old` is closed (cancelling its tones).
+ * `why` ends the warning "the sound output …" (by default, the state `old` was in).
  */
 function replacement(old: AudioContext, waited: number, why = `was ${old.state}`): AudioContext {
   if (context && context !== old && !stopped(context)) return context;
@@ -197,9 +207,10 @@ async function play(name: Sound): Promise<void> {
 
 /**
  * Makes the audio context and resumes it, replacing one that is closed,
- * interrupted, or running with its clock stopped. Called on a key or click: WebKitGTK keeps a context started
- * without one suspended, so a sound played later from a timer would not be
- * heard. (On macOS wry lets audio play without one, so this matters mostly on Linux.)
+ * interrupted, or running with its clock stopped (see `stalled`). Called on a key
+ * or click: WebKitGTK keeps a context started without one suspended, so a sound
+ * played later from a timer would not be heard. (On macOS wry lets audio play
+ * without one, so this matters mostly on Linux.)
  */
 export function primeAudio() {
   try {
@@ -209,13 +220,15 @@ export function primeAudio() {
       ctx = audio();
     }
     const started = ctx;
-    remember(started);
-    started.resume().then(
-      () => remember(started),
-      (err) => console.warn("misag: could not start the sound output", err),
-    );
-  } catch {
-    // playSound reports it, when a sound is due.
+    // Only a first reading: a key pressed every moment would otherwise keep a stopped clock from showing.
+    const read = () => {
+      if (mark?.ctx !== started) remember(started);
+    };
+    read();
+    started.resume().then(read, (err) => console.warn("misag: could not start the sound output", err));
+  } catch (err) {
+    // playSound reports it too, when a sound is due.
+    console.warn("misag: could not prepare the sound output", err);
   }
 }
 

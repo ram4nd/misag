@@ -41,7 +41,10 @@ const STEP = 16;
  * which it takes back once there is room again.
  */
 export function createResizableEdge(opts: EdgeOptions): ResizableEdge {
-  /** The width chosen, within `min` and `max` but not the room there is now. */
+  if (!(opts.min <= opts.max) || !(opts.min <= opts.initial && opts.initial <= opts.max)) {
+    throw new RangeError(`misag: ${opts.key} needs min <= initial <= max, not ${opts.min}, ${opts.initial}, ${opts.max}`);
+  }
+  /** The width last chosen or recalled: within `min` and `max`, but not necessarily the room there is now. */
   let chosen = opts.initial;
   /** The width the box is shown at. */
   let width = opts.initial;

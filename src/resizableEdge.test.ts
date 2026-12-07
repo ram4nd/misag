@@ -46,6 +46,12 @@ afterEach(() => {
 });
 
 describe("resizable edge", () => {
+  test("refuses limits that leave no width, or an initial width outside them", () => {
+    expect(() => edge({ min: 500, max: 400 })).toThrow(RangeError);
+    expect(() => edge({ initial: 100 })).toThrow(RangeError);
+    expect(() => edge({ initial: 900 })).toThrow(RangeError);
+  });
+
   test("shows the default width with its limits on the handle", () => {
     edge();
     expect(shown).toBe(300);

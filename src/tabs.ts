@@ -36,8 +36,11 @@ export interface TabsOptions {
   /** Warns while a started Claude tab's session hook has not reported (see `TabPoller.watchHookReport`). */
   watchHookReport: TabPoller["watchHookReport"];
   scheduleSave(): void;
-  /** Marks again which sessions the active tab and the others have open. */
-  showHistory(): void;
+  /**
+   * A tab was shown or closed: the parts that follow the tabs catch up (the Session
+   * history box marks which sessions are open where, the Git box follows the active tab's folder).
+   */
+  activeChanged(): void;
 }
 
 export interface Tabs {
@@ -89,25 +92,38 @@ export interface Tabs {
   dispose(): void;
 }
 
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+/** The animation each loader runs, so a change to reduced motion can replace it. */
+const spins = new WeakMap<HTMLElement, Animation>();
+
 /**
- * Starts the loader in `mark` spinning (or, with reduced motion asked for, pulsing).
- * With the Web Animations API rather than a CSS animation: WebKit restarts a CSS
- * animation on style changes, such as Claude retitling the tab on every spinner frame,
- * so the loader froze in place on macOS. It starts from the document timeline's zero,
- * so a loader built anew carries on where the last left off. Does nothing without the API.
+ * Starts the loader in `mark` spinning (or, with reduced motion asked for, pulsing),
+ * replacing the animation it had. With the Web Animations API rather than a CSS
+ * animation: WebKit restarts a CSS animation on style changes, such as Claude
+ * retitling the tab on every spinner frame, so the loader froze in place on macOS.
+ * It starts from the document timeline's zero, so a loader built anew carries on
+ * where the last left off. Without the API the loader stays still.
  */
 function spin(mark: HTMLElement) {
   if (!mark.animate) return;
-  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  spins.get(mark)?.cancel();
+  const reduce = window.matchMedia?.(REDUCED_MOTION).matches ?? false;
   const animation = reduce
     ? mark.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: 1600, easing: "ease-in-out", iterations: Infinity, direction: "alternate" })
     : mark.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 1000, iterations: Infinity });
   animation.startTime = 0;
+  spins.set(mark, animation);
 }
 
 /** The terminal tabs: their processes, the tab bar, and which one is shown. */
 export function createTabs(opts: TabsOptions): Tabs {
   const { signal, bar, notices, runs, pages } = opts;
+  // A CSS media rule would follow the setting by itself; the loaders' animations are told.
+  window.matchMedia?.(REDUCED_MOTION).addEventListener?.(
+    "change",
+    () => bar.querySelectorAll<HTMLElement>('.icon[data-kind="loader"]').forEach(spin),
+    { signal },
+  );
   const sessions: Session[] = [];
   let active: Session | null = null;
   let counter = 0;
@@ -354,7 +370,7 @@ export function createTabs(opts: TabsOptions): Tabs {
     active = s;
     pages.setShown(null);
     showActive();
-    opts.showHistory();
+    opts.activeChanged();
     // At once, so keys typed before the next frame reach it; again once it is fitted.
     s.term.focus();
     requestAnimationFrame(() => {
@@ -417,7 +433,7 @@ export function createTabs(opts: TabsOptions): Tabs {
       if (next && pages.shown() === null) activate(next);
       else active = next;
     }
-    opts.showHistory();
+    opts.activeChanged();
     runs.show();
     opts.scheduleSave();
   }
@@ -619,7 +635,7 @@ export function createTabs(opts: TabsOptions): Tabs {
     tab.classList.toggle("busy", showsBusy(s));
     const text = label(s);
     if (name.textContent !== text) name.textContent = text;
-    // Replaced only when its kind changes: Claude retitles the tab on every spinner frame, and a new loader would restart its spin.
+    // Replaced only when its kind changes: Claude retitles the tab on every spinner frame, and rebuilding the icon each time is wasted work.
     if ((mark as HTMLElement).dataset.kind !== iconKind(s)) mark.replaceWith(tabIcon(s));
   }
 

@@ -30,7 +30,7 @@ function stubOptions(signal: AbortSignal) {
     notices: { set: vi.fn() },
     tabs: () => list,
     updateTab: vi.fn(),
-    showHistory: vi.fn(),
+    activeChanged: vi.fn(),
     scheduleSave: vi.fn(),
     playFinish: vi.fn(),
   };
@@ -139,7 +139,7 @@ describe("poll", () => {
     await first;
     expect(s.liveCwd).toBe("/a");
     expect(opts.updateTab).toHaveBeenCalledWith(s);
-    expect(opts.showHistory).toHaveBeenCalledTimes(1);
+    expect(opts.activeChanged).toHaveBeenCalledTimes(1);
     expect(opts.scheduleSave).toHaveBeenCalledTimes(1);
     answer({ pty_cwds: { 1: "/b" }, claude_open_sessions: {}, background_tabs: {} });
     await poller.poll();
@@ -176,7 +176,7 @@ describe("poll", () => {
     await check;
     expect([s.liveCwd, s.claudeOpen, s.background, s.finishAfter]).toEqual([undefined, null, null, 0]);
     expect(opts.updateTab).not.toHaveBeenCalled();
-    expect(opts.showHistory).not.toHaveBeenCalled();
+    expect(opts.activeChanged).not.toHaveBeenCalled();
     expect(opts.scheduleSave).not.toHaveBeenCalled();
     expect(opts.playFinish).not.toHaveBeenCalled();
   });

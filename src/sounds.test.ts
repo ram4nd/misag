@@ -243,6 +243,47 @@ describe("sounds", () => {
     expect(ctx.started).toHaveLength(2);
   });
 
+  test("a system sleep, which moves only the wall clock, does not count as a stopped clock", async () => {
+    vi.useFakeTimers();
+    await sounds.playSound("pop", vi.fn());
+    vi.setSystemTime(Date.now() + 3_600_000);
+    expect(await sounds.playSound("pop", vi.fn())).toBe(true);
+    expect(FakeContext.made).toHaveLength(1);
+  });
+
+  test("keys pressed often do not hide a stopped clock", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    sounds.primeAudio();
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(500);
+      sounds.primeAudio();
+    }
+    // Every fake clock stands still, so each replacement is replaced again in turn.
+    expect(FakeContext.made.length).toBeGreaterThan(1);
+    expect(FakeContext.made[0].closed).toBe(true);
+  });
+
+  test("a context that stopped running and runs again is not taken for one whose clock stopped", async () => {
+    vi.useFakeTimers();
+    await sounds.playSound("pop", vi.fn());
+    const [ctx] = FakeContext.made;
+    ctx.change("suspended");
+    await vi.advanceTimersByTimeAsync(5000);
+    ctx.change("running");
+    expect(await sounds.playSound("pop", vi.fn())).toBe(true);
+    expect(FakeContext.made).toHaveLength(1);
+  });
+
+  test("priming that fails is logged", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failure = new Error("no Web Audio");
+    FakeContext.failNext = failure;
+    sounds.primeAudio();
+    expect(warn.mock.calls.some((call) => call.includes(failure))).toBe(true);
+  });
+
   test("priming replaces a running context whose clock stopped", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(() => {});

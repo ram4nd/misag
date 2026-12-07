@@ -60,12 +60,19 @@ describe("flow panel width", () => {
   test("fits the chosen width into a smaller window, and gives it back when the window grows", () => {
     localStorage.setItem(mod.FLOW_PANEL_WIDTH_KEY, "800");
     setWorkspaceWidth(1400);
+    const app = new AbortController();
+    mod.watchFlowPanelRoom(app.signal);
     mod.makeFlowPanelResizable(handle);
     expect(shown()).toBe("800px");
     setWorkspaceWidth(700);
     window.dispatchEvent(new Event("resize"));
     expect(shown()).toBe("460px");
     setWorkspaceWidth(1400);
+    window.dispatchEvent(new Event("resize"));
+    expect(shown()).toBe("800px");
+    // Once the app is disposed, the window's size is no longer followed.
+    app.abort();
+    setWorkspaceWidth(700);
     window.dispatchEvent(new Event("resize"));
     expect(shown()).toBe("800px");
   });
