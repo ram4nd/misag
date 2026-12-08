@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@wterm/dom@0.6.1': 37ede20a8fa22c43b7eacd9c2fac9cbfe82dadb39c5f6a5589ef6c943404d42e
+
 importers:
 
   .:
@@ -19,7 +22,7 @@ importers:
         version: 2.7.3
       '@wterm/dom':
         specifier: 0.6.1
-        version: 0.6.1
+        version: 0.6.1(patch_hash=37ede20a8fa22c43b7eacd9c2fac9cbfe82dadb39c5f6a5589ef6c943404d42e)
       drawflow:
         specifier: 0.0.60
         version: 0.0.60
@@ -990,7 +993,7 @@ snapshots:
 
   '@wterm/core@0.6.1': {}
 
-  '@wterm/dom@0.6.1':
+  '@wterm/dom@0.6.1(patch_hash=37ede20a8fa22c43b7eacd9c2fac9cbfe82dadb39c5f6a5589ef6c943404d42e)':
     dependencies:
       '@wterm/core': 0.6.1
 

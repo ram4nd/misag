@@ -62,7 +62,7 @@ export interface TabPollerOptions {
   updateTab(s: Session): void;
   /**
    * A tab's folder or Claude session changed: the parts that follow the tabs catch up
-   * (the Session history box marks which sessions are open, the Git box follows the active tab's folder).
+   * (the Session history box marks which sessions are open).
    */
   activeChanged(): void;
   scheduleSave(): void;

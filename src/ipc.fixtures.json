@@ -18,22 +18,6 @@
     "name": "Deploy",
     "unconfirmed": true
   },
-  "gitLog": {
-    "branch": "main",
-    "commits": [
-      {
-        "author": "Ada",
-        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "short": "aaaaaaa",
-        "subject": "Fix it",
-        "time": 1000
-      }
-    ],
-    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "more": false,
-    "repo": "/p",
-    "unchanged": false
-  },
   "page": {
     "more": true,
     "sessions": [

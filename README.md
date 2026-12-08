@@ -31,7 +31,6 @@ Flows export and import as JSON files. Claude can write them too: ask it in a mi
 - **Control over every Claude it starts.** Turn Claude's auto memory off and skip permission prompts for Claude tabs and for `claude` in terminal tabs alike, without touching your own Claude config.
 - **Tabs that remember Claude.** Claude tabs and terminal tabs reopen after a restart, and Claude comes back in the conversation it was last in, including after `/clear` and `/resume`. A `claude` started at a terminal tab's prompt is tracked too.
 - **See what Claude is doing.** A tab's icon spins while Claude works or waits on background tasks, a tab with a run waiting for you gets an orange dot, and when Claude finishes an optional sound plays and the tab's icon becomes a blue dot until you see it (unless it was in view: selected, not under a page, with misag focused).
-- **Git.** The recent commits of the active tab's folder, following you from tab to tab.
 - **Session history.** Every Claude conversation you have saved, in any folder: resume one in a new tab, and pin the ones you come back to.
 - **Workspace browser.** Browse a folder tree, and click a file or drag files in from your file manager to type their paths into the active tab.
 - Chrome-style tabs that follow your `cd`, Ctrl+clickable links, and one window at a time.

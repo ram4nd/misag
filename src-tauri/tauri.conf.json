@@ -4,9 +4,9 @@
   "version": "0.6.1",
   "identifier": "io.github.ram4nd.misag",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "cargo clean -q --manifest-path src-tauri/Cargo.toml && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "cargo clean -q --manifest-path src-tauri/Cargo.toml && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {

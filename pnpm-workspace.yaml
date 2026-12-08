@@ -2,3 +2,6 @@
 minimumReleaseAgeExclude:
   - '@tauri-apps/plugin-dialog@2.9.0'
   - 'lucide@1.85.0'
+# wterm scrolls to the input on its focus reports, so selecting scrolled-back text jumped to the bottom.
+patchedDependencies:
+  '@wterm/dom@0.6.1': patches/@wterm__dom@0.6.1.patch

@@ -56,3 +56,16 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Keep target/ small: line tables for our code, no debug info for dependencies.
+# https://doc.rust-lang.org/cargo/guide/build-performance.html
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# Full debug info when needed: `cargo build --profile debugging`.
+[profile.debugging]
+inherits = "dev"
+debug = true

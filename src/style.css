@@ -415,18 +415,4 @@ body.resizing-flow-panel, body.resizing-flow-panel * { cursor: col-resize !impor
 #history-box [hidden] { display: none; }
 #history-box .load-more { display: block; margin: 4px 10px 8px; padding: 2px 8px; }
 
-/* ---------- git log (see src/gitLog.ts) ---------- */
-#git-box .repo { margin: 4px 10px 2px; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#git-box .commits { list-style: none; margin: 0; padding: 2px 0; }
-#git-box .commits li { display: flex; flex-direction: column; gap: 1px; padding: 3px 10px; white-space: nowrap; }
-#git-box .commits li:hover { background: var(--hover); }
-#git-box .subject { overflow: hidden; text-overflow: ellipsis; }
-#git-box .meta { display: flex; gap: 6px; font-size: 11px; color: var(--muted); }
-#git-box .hash { flex: none; font-family: var(--mono, monospace); }
-#git-box .author { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#git-box .age { flex: none; }
-#git-box .hint, #git-box .error { margin: 4px 10px; color: var(--muted); }
-#git-box .error { color: #b3261e; }
-#git-box [hidden] { display: none; }
-#git-box .load-more { display: block; margin: 4px 10px 8px; padding: 2px 8px; }
 @media (prefers-reduced-motion: reduce) { .toolbox { transition: none; } }

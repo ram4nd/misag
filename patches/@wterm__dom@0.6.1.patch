@@ -1,0 +1,22 @@
+diff --git a/dist/input.js b/dist/input.js
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..899b76c37d4dbb2e3758536e0f9fbc5fdbd8a131 100644
+--- a/dist/input.js
++++ b/dist/input.js
+@@ -153,7 +153,7 @@ export class InputHandler {
+             this.positionTextarea();
+             this.element.classList.add("focused");
+             if (this.getBridge()?.focusEvents?.())
+-                this.onData("\x1b[I");
++                this.onData("\x1b[I", true);
+         };
+         this._onBlur = () => {
+             this.tabExitArmed = false;
+@@ -169,7 +169,7 @@ export class InputHandler {
+             this.pressedModifiers.clear();
+             this.deliveredKeys.clear();
+             if (this.getBridge()?.focusEvents?.())
+-                this.onData("\x1b[O");
++                this.onData("\x1b[O", true);
+         };
+         this._onMouseDown = (event) => {
+             this.tabExitArmed = false;

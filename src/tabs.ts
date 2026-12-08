@@ -38,7 +38,7 @@ export interface TabsOptions {
   scheduleSave(): void;
   /**
    * A tab was shown or closed: the parts that follow the tabs catch up (the Session
-   * history box marks which sessions are open where, the Git box follows the active tab's folder).
+   * history box marks which sessions are open where).
    */
   activeChanged(): void;
 }

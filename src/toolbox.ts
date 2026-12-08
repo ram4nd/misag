@@ -52,6 +52,8 @@ export function slide(el: HTMLElement, from: number, axis: "X" | "Y" = "Y"): Ani
   return el.animate([{ transform: `translate${axis}(${from}px)` }, { transform: "none" }], { duration: SLIDE_MS, easing: EASING });
 }
 
+/** Collapsed-state keys of toolboxes that were removed, dropped at startup so they cannot outlive them. */
+const REMOVED_KEYS = ["misag.toolbox.git.collapsed"];
 const collapsedKey = (box: HTMLElement) => `misag.toolbox.${box.id.replace(/-box$/, "")}.collapsed`;
 
 export interface Toolboxes {
@@ -68,6 +70,7 @@ export interface Toolboxes {
 export function setupToolboxes(sidebar: HTMLElement, onToggle: (box: HTMLElement) => void): Toolboxes {
   const boxes = () => [...sidebar.querySelectorAll<HTMLElement>(":scope > .toolbox")];
   const initial = boxes();
+  for (const key of REMOVED_KEYS) forget(key);
   /** A toolbox's place in the sidebar (px from its top), ignoring transforms and animations. */
   const place = (b: HTMLElement) => b.offsetTop;
   /** The toolbox being dragged, if any. */
