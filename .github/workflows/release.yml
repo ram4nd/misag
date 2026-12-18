@@ -165,6 +165,8 @@ jobs:
         run: |
           app="$BUNDLE_DIR/macos/Mischief of Agents.app"
           codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -d --entitlements - --xml "$app" | grep com.apple.security.automation.apple-events >/dev/null \
+            || { echo "::error::The app is missing the Apple Events entitlement"; exit 1; }
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"
 

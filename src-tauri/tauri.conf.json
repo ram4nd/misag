@@ -30,7 +30,8 @@
     "shortDescription": "A terminal for keeping AI agents on the path you set",
     "longDescription": "Run Claude Code agents in tabs that remember their sessions, turn their auto memory off, and give them flows: graphs of steps they work through on their own.",
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "entitlements": "./Entitlements.plist"
     },
     "linux": {
       "deb": {
