@@ -68,6 +68,18 @@ Restart misag after an update: a new version may migrate its database, and its C
 
 The [reference](docs/reference.md) covers every action, how each feature behaves, and troubleshooting.
 
+## Using a browser from agents
+
+On Linux and Windows, give Claude [Playwright MCP](https://github.com/microsoft/playwright-mcp): `claude mcp add playwright -- npx @playwright/mcp@latest`.
+
+On macOS, from version 0.7.1, misag may send Apple Events, so Claude in its tabs can drive the Safari you are logged into, in your current window and with its logins, through `osascript`:
+
+1. In Safari → Settings → Advanced, turn on **Show features for web developers**, then in Safari → Settings → Developer turn on **Allow JavaScript from Apple Events**.
+2. In a misag tab, run `osascript -e 'tell application "Safari" to get URL of current tab of front window'` once. macOS asks whether Mischief of Agents may control Safari: allow it. To change that later, go to System Settings → Privacy & Security → Automation.
+3. Tell Claude to use `osascript` for Safari, for example `osascript -e 'tell application "Safari" to do JavaScript "document.title" in current tab of front window'` to run JavaScript in the page you have open, or `set URL of current tab of front window to "https://example.com"` to open a page.
+
+Do not use `safaridriver` (`sudo safaridriver --enable`, or Apple's `safaridriver --mcp`) for this: it drives a separate automation window, without your logins.
+
 ## Development
 
 ```sh
