@@ -59,6 +59,8 @@ let runs: RunController<Tab>;
 let busy: boolean;
 let background: boolean;
 let live: () => Promise<boolean>;
+/** Whether Claude's screen shows a question. */
+let asks = false;
 let write: (text: string) => void | Promise<void>;
 /** Called as a flow takes or releases the tab's lock. */
 let onLock: () => void;
@@ -79,6 +81,7 @@ beforeEach(() => {
   busy = false;
   background = false;
   live = async () => true;
+  asks = false;
   write = (text) => void typed.push(text);
   onLock = () => {};
   backend.calls = [];
@@ -101,6 +104,7 @@ beforeEach(() => {
     busy: () => busy,
     waitsInBackground: () => background,
     live: (_t) => live(),
+    asks: () => asks,
     write: (_t, data) => write(decoder.decode(data)),
     editors: () => [],
     markWaiting: () => {},
@@ -623,6 +627,27 @@ describe("a slash command typed into the active tab", () => {
     expect(boxErrors.at(-1)).toContain("command is being typed");
     expect(backend.calls).not.toContain("flow_start");
     await finish(pick);
+  });
+
+  test("types nothing, not even Ctrl+C, while Claude asks a question, as Enter could approve it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    runs.typed(tab, "draft");
+    asks = true;
+    expect(await finish(runs.draftInClearChat("/review:deep "))).toContain("asking a question");
+    expect(typed).toEqual([]);
+    // What was typed there is still known to be unsent.
+    asks = false;
+    expect(await finish(runs.sendCommand("/x"))).toContain("not sent yet");
+  });
+
+  test("a question that comes up between the paste and its Enter gets no Enter", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    write = (text) => {
+      typed.push(text);
+      asks = true;
+    };
+    expect(await finish(runs.sendCommand("/reload-plugins"))).toContain("asking a question");
+    expect(typed).toEqual([paste("/reload-plugins")]);
   });
 
   test("a second pick while the first waits for its clear types nothing", async () => {

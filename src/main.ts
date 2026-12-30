@@ -6,6 +6,7 @@ import { folderLabel } from "./paths";
 import { createTree, type Listing } from "./tree";
 import { createFlows } from "./flows";
 import { createRunController } from "./runController";
+import { asksQuestion, screenRows } from "./claudeScreen";
 import { createHistory, type Page as HistoryPage, type Past } from "./history";
 import { createPlugins, type Plugin } from "./plugins";
 import { primeAudio } from "./sounds";
@@ -225,6 +226,7 @@ function build(lifetime: AbortController): () => void {
     busy: claudeWorking,
     waitsInBackground,
     live: claudeLive,
+    asks: (s) => s.term.bridge !== null && asksQuestion(screenRows(s.term.bridge)),
     write: (s, data) => tabs.write(s, data),
     editors: () => pageTabs.editors(),
     markWaiting: (isWaiting) => tabs.list.forEach((s, i) => tabsEl.children[i]?.classList.toggle("needs-you", isWaiting(s))),

@@ -89,6 +89,8 @@ export interface RunControllerOptions<T extends RunTab> {
   live(tab: T): Promise<boolean>;
   /** Writes to the tab; rejects when the tab does not take it. */
   write(tab: T, data: Uint8Array): Promise<void> | void;
+  /** Whether Claude's screen in the tab shows a question, which an Enter would answer. */
+  asks(tab: T): boolean;
   /** The open flow editors, by flow id. */
   editors(): Iterable<[number, RunEditor]>;
   /** Marks in the tab bar the tabs whose run waits for the person. */
@@ -190,8 +192,9 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
    * Types `text` into the tab as one paste and, unless `send` is false, sends it, as
    * if the person had. Control characters are dropped, as the backend already does for
    * flow prompts, so the text cannot end the paste. If Claude is busy (mid-turn, or in
-   * a menu), the paste lands there instead. In a permission prompt, whose title looks
-   * idle, Claude 2.1.358 ignored a paste and the Enter after it, so neither answers it. Claude
+   * a menu), the paste lands there instead. Throws, typing nothing more, while Claude asks
+   * a question: its title looks idle then, and once any key was pressed there, the Enter
+   * would approve what a permission prompt asks (Claude 2.1.358). Claude
    * is checked before the paste and again before the Enter: in a terminal tab it may
    * have been suspended or quit meanwhile, and the shell must not run misag's text.
    * Resolves to whether it was sent; false if Claude had left, when it was not.
@@ -202,7 +205,11 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
         console.warn(`misag: Claude left ${opts.label(tab)} before what misag typed was sent; it was not sent`);
         return false;
       };
+      const noQuestion = () => {
+        if (opts.asks(tab)) throw new Error("Claude is asking a question there; answer it, then try again");
+      };
       if (!(await opts.live(tab))) return left();
+      noQuestion();
       // Text the person left in Claude's input would be sent along with the prompt.
       // Ctrl+C clears it; on an empty input one press only shows a hint, so it is
       // sent only when the person typed since their last Enter.
@@ -211,6 +218,7 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
       if (dirtyTabs.delete(tab.tabId)) {
         await opts.write(tab, encoder.encode("\x03"));
         await new Promise((resolve) => setTimeout(resolve, CLEAR_INPUT_MS));
+        noQuestion();
       }
       await opts.write(tab, encoder.encode(`\x1b[200~${text.replace(CONTROL, "")}\x1b[201~`));
       if (!send) {
@@ -223,6 +231,8 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
         dirtyTabs.add(tab.tabId);
         return left();
       }
+      if (opts.asks(tab)) dirtyTabs.add(tab.tabId);
+      noQuestion();
       await opts.write(tab, encoder.encode("\r"));
       return true;
     });

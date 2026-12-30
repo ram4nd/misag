@@ -25,7 +25,15 @@ const fakes = vi.hoisted(() => {
     bracketed = false;
     /** The mouse tracking mode the program in it asked for (0: none). */
     tracking = 0;
-    bridge = { bracketedPaste: () => this.bracketed, mouseTracking: () => this.tracking } as unknown as WTerm["bridge"];
+    /** The rows on its screen. */
+    screen: string[] = [];
+    bridge = {
+      bracketedPaste: () => this.bracketed,
+      mouseTracking: () => this.tracking,
+      getRows: () => this.screen.length,
+      getCols: () => this.cols,
+      getCell: (r: number, c: number) => ({ char: this.screen[r].charCodeAt(c) || 0, width: 1 }),
+    } as unknown as WTerm["bridge"];
     written: string[] = [];
     /** The text wterm holds selected in it, apart from the page's own selection. */
     selected: string | null = null;
@@ -6904,6 +6912,17 @@ describe("the Plugins box in the app", () => {
     tabSessions = { [tabId]: "new" };
     await vi.advanceTimersByTimeAsync(300);
     expect(typed()).toEqual(["\x1b[200~/clear\x1b[201~", "\r", "\x1b[200~/review:deep \x1b[201~"]);
+  });
+
+  test("nothing is typed while Claude's screen asks for permission", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await startApp();
+    await openClaudeTabs(1);
+    terms()[0].screen = [" Do you want to proceed?", " ❯ 1. Yes", "   2. No"];
+    box().querySelector<HTMLButtonElement>(".refresh")!.click();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(typed()).toEqual([]);
+    expect(box().querySelector(".error")!.textContent).toContain("asking a question");
   });
 
   test("the reload button has Claude reload its plugins and reads the list again", async () => {
