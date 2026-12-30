@@ -920,7 +920,7 @@ pub fn claude_history(
     Ok(page)
 }
 
-/// The Claude Code plugins the user enabled, with their commands and skills, for the Plugins box.
+/// The Claude Code plugins the user enabled, with their commands, skills, agents and workflows, for the Plugins box.
 #[tauri::command(async)]
 pub fn claude_plugins() -> Result<Vec<crate::plugins::Plugin>, CommandError> {
     let Some(config) = claude::projects_dir().and_then(|p| p.parent().map(Path::to_path_buf)) else {
@@ -980,7 +980,8 @@ pub fn claude_reported(db: State<'_, Db>, tab_id: TabId, since: u64) -> Result<b
 }
 
 /// The Claude session each tab's hook last reported, by tab id, so the Session
-/// history box can tell which sessions are open in a tab.
+/// history box can tell which sessions are open in a tab, and the Plugins box when a
+/// `/clear` it typed has happened.
 #[tauri::command(async)]
 pub fn claude_tab_sessions(db: State<'_, Db>) -> Result<HashMap<String, SessionId>, CommandError> {
     Ok(db.reported_sessions()?)

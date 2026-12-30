@@ -20,7 +20,7 @@ const FLOW: Record<keyof Flow, true> = { id: true, name: true, archived: true, c
 const PAGE: Record<keyof Page, true> = { sessions: true, more: true, unreadable: true };
 const PAST: Record<keyof Past, true> = { id: true, title: true, cwd: true, modified: true, pinned: true };
 
-const PLUGIN: Record<keyof Plugin, true> = { name: true, marketplace: true, version: true, commands: true };
+const PLUGIN: Record<keyof Plugin, true> = { name: true, marketplace: true, version: true, commands: true, problem: true };
 const COMMAND: Record<keyof Command, true> = { name: true, description: true, kind: true };
 
 const fields = (o: object) => Object.keys(o).sort();
@@ -37,6 +37,11 @@ describe("the page's types mirror the values the backend sends", () => {
     ["Command", fixtures.plugin.commands[0], COMMAND],
   ])("%s", (_, value, mirror) => {
     expect(fields(value)).toEqual(fields(mirror));
+  });
+
+  test("each kind of plugin command", () => {
+    const kinds: Record<Command["kind"], true> = { command: true, skill: true, agent: true, workflow: true };
+    expect(fixtures.plugin.commands.map((c) => c.kind).sort()).toEqual(Object.keys(kinds).sort());
   });
 
   test("Cleared", () => {

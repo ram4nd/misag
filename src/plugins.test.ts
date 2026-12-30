@@ -17,8 +17,9 @@ const REVIEW: Plugin = {
     { name: "review:deep", description: "Every agent", kind: "skill" },
     { name: "review:scan", description: "Many agents", kind: "workflow" },
   ],
+  problem: null,
 };
-const EMPTY: Plugin = { name: "agents-only", marketplace: "market", version: "1.0.0", commands: [] };
+const EMPTY: Plugin = { name: "agents-only", marketplace: "market", version: "1.0.0", commands: [], problem: null };
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const rows = () => [...box.querySelectorAll<HTMLElement>(".row")].filter((r) => !r.closest("[hidden]")).map((r) => r.querySelector(".name")!.textContent);
@@ -50,7 +51,7 @@ describe("the Plugins toolbox", () => {
     plugin("review").click();
     expect(rows()).toEqual(["review", ":check", ":deep", ":scan", "agents-only"]);
     const check = [...box.querySelectorAll<HTMLElement>(".row")].find((r) => r.querySelector(".name")!.textContent === ":check")!;
-    expect(check.title).toBe("/review:check\nCheck the diff");
+    expect(check.title).toBe("/review:check\nCheck the diff\nClick to clear the chat and type this, unsent");
     expect(plugin("review").getAttribute("aria-expanded")).toBe("true");
     plugin("agents-only").click();
     expect(box.textContent).toContain("No commands, skills, agents or workflows");
@@ -66,7 +67,7 @@ describe("the Plugins toolbox", () => {
     const [check, bare] = box.querySelectorAll<HTMLElement>(".row.command");
     expect(check.querySelector(".description")!.textContent).toBe("Check the diff");
     expect(bare.querySelector(".description")).toBeNull();
-    expect(bare.title).toBe("/review:bare");
+    expect(bare.title).toBe("/review:bare\nClick to clear the chat and type this, unsent");
   });
 
   test("each command, skill and workflow is marked as one", async () => {
@@ -104,7 +105,7 @@ describe("the Plugins toolbox", () => {
     await settle();
     plugin("review").click();
     const row = box.querySelector<HTMLButtonElement>("button.row.command")!;
-    expect([row.querySelector(".name")!.textContent, row.title]).toEqual([":helper", "review:helper\nHelps"]);
+    expect([row.querySelector(".name")!.textContent, row.title]).toEqual([":helper", "review:helper\nHelps\nClick to clear the chat and type this, unsent"]);
     expect(row.querySelector<HTMLElement>(".kind")!.title).toBe("Agent");
     row.click();
     expect(picked).toEqual(["Use the review:helper agent to "]);
@@ -122,6 +123,45 @@ describe("the Plugins toolbox", () => {
     expect(box.querySelector(".error")!.textContent).toBe("No Claude here");
   });
 
+  test("a plugin that could not be read fully says why, not that it adds nothing", async () => {
+    answer = () => Promise.resolve([{ ...EMPTY, problem: "its folder is missing" }, { ...REVIEW, problem: "cannot read x" }]);
+    start();
+    await settle();
+    plugin("agents-only").click();
+    plugin("review").click();
+    expect([...box.querySelectorAll(".note")].map((n) => n.textContent)).toEqual(["its folder is missing", "cannot read x"]);
+    expect(plugin("agents-only").title).toContain("its folder is missing");
+    expect(rows()).toContain(":check");
+  });
+
+  test("an answer overtaken by a later read is dropped, a failure too", async () => {
+    const plugins = start();
+    await settle();
+    for (const settleOld of [(r: { resolve(p: Plugin[]): void }) => r.resolve([REVIEW]), (r: { reject(e: unknown): void }) => r.reject("late")]) {
+      let old!: { resolve(p: Plugin[]): void; reject(e: unknown): void };
+      const overtaken = new Promise<Plugin[]>((resolve, reject) => (old = { resolve, reject }));
+      answer = () => overtaken;
+      const first = plugins.reload();
+      answer = () => Promise.resolve([EMPTY]);
+      await plugins.reload();
+      settleOld(old);
+      await first;
+      expect(rows()).toEqual(["agents-only"]);
+      expect(box.querySelector<HTMLElement>(".error")!.hidden).toBe(true);
+    }
+  });
+
+  test("a failed read is shown over a refresh Claude could not do", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    start();
+    await settle();
+    answer = () => Promise.reject("broken file");
+    refused = "No Claude here";
+    box.querySelector<HTMLButtonElement>(".refresh")!.click();
+    await settle();
+    expect(box.querySelector(".error")!.textContent).toContain("broken file");
+  });
+
   test("a reload keeps open plugins open", async () => {
     const plugins = start();
     await settle();
@@ -136,7 +176,7 @@ describe("the Plugins toolbox", () => {
     await settle();
     const hint = box.querySelector<HTMLElement>(".hint")!;
     expect(hint.hidden).toBe(false);
-    expect(hint.textContent).toContain("No plugins enabled");
+    expect(hint.textContent).toContain("No plugins you installed are enabled");
   });
 
   test("a failed read says why and keeps what was shown", async () => {

@@ -33,11 +33,15 @@ const PASTE_SUBMIT_MS = 150;
  * clear (the SessionStart hook does), and how long to wait for it before the run
  * is stopped. The backend makes a run still at Start a little later wait for the
  * person (`runs::CLEAR_TIMEOUT_SECS`), for when this page is not there to stop it.
+ * A Plugins box pick uses the same two, and gives up with a message.
  */
 const CLEAR_POLL_MS = 250;
-/** How long Claude gets to clear its input (Ctrl+C) before a flow's prompt is pasted. */
+/** How long Claude gets to clear its input (Ctrl+C) before a prompt or command is pasted. */
 const CLEAR_INPUT_MS = 100;
 const CLEAR_TIMEOUT_MS = 30_000;
+
+/** Control characters other than tab and newline. */
+const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -91,7 +95,7 @@ export interface RunControllerOptions<T extends RunTab> {
   markWaiting(isWaiting: (tab: T) => boolean): void;
   /** Names the tab `title`, which Claude wrote at a flow's tab title step. */
   retitle(tab: T, title: string): void;
-  /** The tab's keyboard was locked (a flow is typing there) or unlocked again. */
+  /** The tab's keyboard was locked (misag is typing there) or unlocked again. */
   lockChanged?(tab: T, locked: boolean): void;
 }
 
@@ -120,17 +124,17 @@ export interface RunController<T extends RunTab> {
   waiting(tab: T): boolean;
   /** The saved tabs are back, so a run whose tab is not open has lost it. */
   restored(): void;
-  /** Notes what the person typed into the tab, so a flow knows whether to clear Claude's input first. */
+  /** Notes what the person typed into the tab, so misag knows whether to clear Claude's input first. */
   typed(tab: T, data: string | Uint8Array): void;
-  /** Whether the person's typing into the tab is held back while a flow types there. */
+  /** Whether the person's typing into the tab is held back while misag (a flow or a plugin command) types there. */
   locked(tab: T): boolean;
 }
 
 /** Starts, moves on, stops and shows the flow runs of the app's tabs. */
 export function createRunController<T extends RunTab>(opts: RunControllerOptions<T>): RunController<T> {
   const { flows } = opts;
-  /** Tabs a flow is being started in (through its clear), so ▶ is not taken twice. */
-  const startingTabs = new Set<string>();
+  /** Tabs a flow is being started in (through its clear) or a plugin command typed into, so neither is taken twice. */
+  const typingTabs = new Map<string, "flow" | "command">();
   /** Tabs whose flow run waits for the person, marked in the tab bar. */
   const waitingTabs = new Set<string>();
   /** The active runs, as last read. */
@@ -142,16 +146,16 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
   let shownPoll = 0;
   /** The error poll shows, so a later good poll clears only its own. */
   let runsError: string | null = null;
-  /** Tabs whose Claude input may hold text the person typed and has not sent. */
+  /** Tabs whose Claude input may hold unsent text, typed by the person or drafted from the Plugins box. */
   const dirtyTabs = new Set<string>();
   /** Tabs whose last input ended in a backslash, which turns an Enter that follows on its own into a newline. */
   const backslashTabs = new Set<string>();
-  /** How many flow starts and prompts are typing into each tab right now. */
+  /** How many flow starts, prompts and commands are typing into each tab right now. */
   const lockCounts = new Map<string, number>();
 
   /**
    * Holds back the person's typing in `tab` while `work` runs, so it cannot mix
-   * with what a flow types there; nested locks count, the last one releases.
+   * with what misag types there; nested locks count, the last one releases.
    */
   async function withLock<R>(tab: T, work: () => Promise<R>): Promise<R> {
     const count = lockCounts.get(tab.tabId) ?? 0;
@@ -183,17 +187,19 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
   }
 
   /**
-   * Types `text` into the tab as one paste and, unless `send` is false, sends it, as if the person had. The
-   * backend drops control characters from prompts, so the text cannot end the paste.
-   * If Claude is busy (mid-turn, or in a menu), the paste lands there instead. Claude
+   * Types `text` into the tab as one paste and, unless `send` is false, sends it, as
+   * if the person had. Control characters are dropped, as the backend already does for
+   * flow prompts, so the text cannot end the paste. If Claude is busy (mid-turn, or in
+   * a menu), the paste lands there instead. In a permission prompt, whose title looks
+   * idle, Claude 2.1.358 ignored a paste and the Enter after it, so neither answers it. Claude
    * is checked before the paste and again before the Enter: in a terminal tab it may
-   * have been suspended or quit meanwhile, and the shell must not run a flow's text.
+   * have been suspended or quit meanwhile, and the shell must not run misag's text.
    * Resolves to whether it was sent; false if Claude had left, when it was not.
    */
   function typePrompt(tab: T, text: string, send = true): Promise<boolean> {
     return withLock(tab, async () => {
       const left = () => {
-        console.warn(`misag: Claude left ${opts.label(tab)} before its flow prompt was sent; it was not sent`);
+        console.warn(`misag: Claude left ${opts.label(tab)} before what misag typed was sent; it was not sent`);
         return false;
       };
       if (!(await opts.live(tab))) return left();
@@ -206,7 +212,7 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
         await opts.write(tab, encoder.encode("\x03"));
         await new Promise((resolve) => setTimeout(resolve, CLEAR_INPUT_MS));
       }
-      await opts.write(tab, encoder.encode(`\x1b[200~${text}\x1b[201~`));
+      await opts.write(tab, encoder.encode(`\x1b[200~${text.replace(CONTROL, "")}\x1b[201~`));
       if (!send) {
         dirtyTabs.add(tab.tabId);
         return true;
@@ -229,11 +235,12 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
   async function command(work: (tab: T) => Promise<string | null>): Promise<string | null> {
     const tab = opts.active();
     if (!tab) return "Open a Claude tab first.";
-    if (startingTabs.has(tab.tabId)) return `Something is already being typed into ${opts.label(tab)}.`;
-    startingTabs.add(tab.tabId);
+    if (typingTabs.has(tab.tabId)) return `Something is already being typed into ${opts.label(tab)}.`;
+    typingTabs.set(tab.tabId, "command");
     try {
       if (!(await opts.live(tab))) return "Select a Claude tab first (or a terminal tab running claude).";
       await poll();
+      if (runsError !== null) return `misag could not check whether a flow runs in ${opts.label(tab)}, so nothing was typed.`;
       return await withLock(tab, async () => {
         if (runs.some((r) => r.tabId === tab.tabId)) return `${opts.label(tab)} is running a flow; stop it first or use another tab.`;
         if (opts.busy(tab)) return `Claude is working in ${opts.label(tab)}; try again when it is idle.`;
@@ -243,23 +250,44 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
       console.error("misag: could not type a command", err);
       return `Could not type into ${opts.label(tab)}: ${opts.errorText(err)}`;
     } finally {
-      startingTabs.delete(tab.tabId);
+      typingTabs.delete(tab.tabId);
     }
   }
 
-  const sendCommand = (text: string) => command(async (tab) => ((await typePrompt(tab, text)) ? null : notSent(tab)));
+  const sendCommand = (text: string) =>
+    command(async (tab) => {
+      // Typing the command would first clear what is there.
+      if (dirtyTabs.has(tab.tabId)) return `${opts.label(tab)} may hold text you have not sent yet, so ${text} was not typed; send or clear it, then try again.`;
+      return (await typePrompt(tab, text)) ? null : notSent(tab);
+    });
 
   const draftInClearChat = (text: string) =>
     command(async (tab) => {
       // Claude reports a new session for the tab once it has cleared.
       const session = async () => (await invoke<Record<string, string>>("claude_tab_sessions"))[tab.tabId];
       const before = await session();
+      if (before === undefined) {
+        return `Claude has not reported its session in ${opts.label(tab)}, so misag could not tell when the chat is cleared. Nothing was cleared or typed.`;
+      }
+      let failure: unknown = null;
       if (!(await typePrompt(tab, "/clear"))) return notSent(tab);
       for (let waited = 0; waited < CLEAR_TIMEOUT_MS; waited += CLEAR_POLL_MS) {
         await new Promise((resolve) => setTimeout(resolve, CLEAR_POLL_MS));
-        if ((await session()) !== before) return (await typePrompt(tab, text, false)) ? null : notSent(tab);
+        let now: string | undefined;
+        try {
+          now = await session();
+          failure = null;
+        } catch (err) {
+          failure = err;
+          continue;
+        }
+        if (now !== undefined && now !== before) return (await typePrompt(tab, text, false)) ? null : notSent(tab);
       }
-      return `Claude did not clear the chat in ${opts.label(tab)} within ${CLEAR_TIMEOUT_MS / 1000} seconds, so the command was not typed.`;
+      if (failure !== null) {
+        console.error("misag: could not check whether the chat was cleared", failure);
+        return `The chat in ${opts.label(tab)} may have been cleared, but misag could not check (${opts.errorText(failure)}), so the command was not typed.`;
+      }
+      return `Claude did not clear the chat in ${opts.label(tab)} within ${CLEAR_TIMEOUT_MS / 1000} seconds, so the command was not typed. It may be waiting for an answer there.`;
     });
 
   /** Why a prompt typed into `tab` was not sent, for the person. */
@@ -294,13 +322,17 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
       flows.showBoxError("Flows run in a Claude session: start one by picking a folder in your worktree, then press ▶ again.");
       return;
     }
-    if (startingTabs.has(tab.tabId)) return;
-    startingTabs.add(tab.tabId);
+    const typing = typingTabs.get(tab.tabId);
+    if (typing === "command") {
+      flows.showBoxError(`A plugin command is being typed into ${opts.label(tab)}, so "${flow.name}" was not started; press ▶ again once it has.`);
+    }
+    if (typing) return;
+    typingTabs.set(tab.tabId, "flow");
     try {
       // Locked from /clear to the briefing, so nothing typed lands in between.
       if (await confirmed(flow)) await withLock(tab, () => startIn(tab, flow));
     } finally {
-      startingTabs.delete(tab.tabId);
+      typingTabs.delete(tab.tabId);
     }
     await poll();
   }

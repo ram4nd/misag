@@ -1,5 +1,5 @@
 //! The finish sounds, played by the backend on macOS, where WebKit's Web Audio can
-//! go silent after a while while still saying it runs. Elsewhere src/sounds.ts plays
+//! go silent after some time, while still saying it runs. Elsewhere src/sounds.ts plays
 //! them with Web Audio. Both read the tones from src/finishSounds.json. Off macOS
 //! this module is built only for its tests.
 
@@ -28,6 +28,7 @@ enum Wave {
 
 /// A tone: frequency (Hz), start and length (s, longer than `attack`), loudness (0 to 1).
 #[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 struct Tone {
     freq: f64,
     at: f64,
@@ -40,6 +41,7 @@ struct Tone {
 /// src/finishSounds.json: the loudness each tone starts and ends at, how long it
 /// takes to reach its own (s), and each sound's tones.
 #[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 struct Sounds {
     quiet: f64,
     attack: f64,
@@ -163,19 +165,23 @@ pub fn wait_for(child: &mut Child, timeout: Duration) -> Result<ExitStatus, Stri
 /// An `afplay` still running a few seconds after the sound should have ended is stopped.
 #[cfg(target_os = "macos")]
 pub fn play(dir: &Path, sound: FinishSound) -> Result<(), String> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
-    let name = sound.as_str();
     let path = ensure_wav(dir, sound)?;
-    let mut child = Command::new("/usr/bin/afplay")
-        .arg(&path)
+    let mut afplay = std::process::Command::new("/usr/bin/afplay");
+    run(afplay.arg(&path), sound.as_str(), Duration::from_secs_f64(length(sound) + 5.0))
+}
+
+/// Runs the player `command` to its end for the sound `name`; an error says why it did not play.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn run(command: &mut std::process::Command, name: &str, timeout: Duration) -> Result<(), String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("could not run afplay for the {name} sound: {e}"))?;
-    let status = wait_for(&mut child, Duration::from_secs_f64(length(sound) + 5.0))
-        .map_err(|e| format!("afplay could not play the {name} sound: {e}"))?;
+    let status = wait_for(&mut child, timeout).map_err(|e| format!("afplay could not play the {name} sound: {e}"))?;
     if status.success() {
         return Ok(());
     }
@@ -221,6 +227,19 @@ mod tests {
         }
         assert_eq!(tones(FinishSound::Pop)[0].wave, Wave::Triangle);
         assert_eq!(tones(FinishSound::Bell)[0].wave, Wave::Sine);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_player_that_fails_says_why() {
+        let sh = |script: &str| {
+            run(std::process::Command::new("/bin/sh").args(["-c", script]), "bell", Duration::from_secs(5))
+        };
+        assert_eq!(sh("exit 0"), Ok(()));
+        let err = sh("echo no output device >&2; exit 3").unwrap_err();
+        assert!(err.contains("bell") && err.contains('3') && err.ends_with(": no output device"), "{err}");
+        let missing = run(&mut std::process::Command::new("/no/such/player"), "pop", Duration::from_secs(5));
+        assert!(missing.unwrap_err().starts_with("could not run afplay for the pop sound"));
     }
 
     #[test]

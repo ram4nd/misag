@@ -34,18 +34,20 @@ const START_WAIT_MS = 3000;
 
 /**
  * Whether the backend plays the sounds (on macOS, where WebKit's Web Audio can go
- * silent after a while while saying it runs), asked of it once, by the first sound.
+ * silent after some time while saying it runs), asked of it once, by the first sound,
+ * key or click; again if it could not answer.
  */
 let native: Promise<boolean> | null = null;
 /** True once the backend said it plays the sounds, so priming Web Audio is no use. */
 let backendPlays = false;
 
-/** Asks the backend once whether it plays the sounds; one that cannot be asked does not. */
+/** Asks the backend whether it plays the sounds, once it answers; until then it does not. */
 function nativeSounds(): Promise<boolean> {
   native ??= invoke("sound_native").then(
     (answer) => (backendPlays = answer === true),
     (err) => {
-      console.warn("misag: could not ask the backend whether it plays sounds, so the webview plays them", err);
+      console.warn("misag: could not ask the backend whether it plays sounds, so the webview plays this one", err);
+      native = null;
       return false;
     },
   );
@@ -256,9 +258,9 @@ export function primeAudio() {
 }
 
 /**
- * Plays the sound. On macOS the backend plays it (see `sound_play`), resolving
- * true once it has played, or calling `onFail` with why it did not; the next
- * sound asks the backend again.
+ * Plays the sound. On macOS the backend plays it (see `sound_play`): resolves true
+ * once it has played; if it cannot, calls `onFail` with why and resolves false. The
+ * next sound tries the backend again.
  *
  * Elsewhere its tones are scheduled on the audio context at once and play when
  * it runs. A context that is closed, interrupted or running with its clock

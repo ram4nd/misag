@@ -5,7 +5,7 @@ const backend = vi.hoisted(() => ({
   started: { runId: 7, clear: false, prompt: "Review the diff" as string | null },
   calls: [] as string[],
   /** What claude_tab_sessions answers, one each, in order; the last one stays. */
-  sessions: [{}] as Record<string, string>[],
+  sessions: [{}] as (Record<string, string> | Error)[],
   /** The arguments of each flow_unsent call. */
   unsent: [] as unknown[],
   /** What flow_unsent returns, or the error it fails with. */
@@ -34,7 +34,11 @@ vi.mock("@tauri-apps/api/core", () => ({
     }
     if (cmd === "flow_continue") return { stepId: "fix", prompt: "Fix what the review found", briefs: true };
     if (cmd === "flow_resume") return { stepId: "s", prompt: "Go on with the step", briefs: false };
-    if (cmd === "claude_tab_sessions") return backend.sessions.length > 1 ? backend.sessions.shift() : backend.sessions[0];
+    if (cmd === "claude_tab_sessions") {
+      const answer = backend.sessions.length > 1 ? backend.sessions.shift() : backend.sessions[0];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }
     if (cmd === "flow_cleared") return { state: "gone" };
     return null;
   }),
@@ -539,16 +543,86 @@ describe("a slash command typed into the active tab", () => {
     expect(await finish(runs.draftInClearChat("/review:deep "))).toBeNull();
     expect(typed).toEqual([paste("/clear"), "\r", paste("/review:deep ")]);
     expect(locks).toEqual([true, false]);
-    // The draft counts as typed text, so what is sent next clears it first.
+    // The draft counts as typed text: a refresh leaves it alone, and another pick clears it first.
     typed = [];
-    await finish(runs.sendCommand("/reload-plugins"));
-    expect(typed).toEqual(["\x03", paste("/reload-plugins"), "\r"]);
+    expect(await finish(runs.sendCommand("/reload-plugins"))).toContain("not sent yet");
+    expect(typed).toEqual([]);
+    backend.sessions = [{ t1: "new" }, { t1: "newer" }];
+    await finish(runs.draftInClearChat("/review:check "));
+    expect(typed).toEqual(["\x03", paste("/clear"), "\r", paste("/review:check ")]);
   });
 
   test("is not typed when the chat does not clear", async () => {
     backend.sessions = [{ t1: "old" }];
     expect(await finish(runs.draftInClearChat("/review:deep "))).toContain("did not clear");
     expect(typed).toEqual([paste("/clear"), "\r"]);
+  });
+
+  test("clears nothing when Claude never reported a session there, as the clear could not be seen", async () => {
+    backend.sessions = [{}];
+    expect(await finish(runs.draftInClearChat("/review:deep "))).toContain("Nothing was cleared");
+    expect(typed).toEqual([]);
+  });
+
+  test("a failed or missing session report after the clear is asked again", async () => {
+    backend.sessions = [{ t1: "old" }, new Error("busy"), {}, { t1: "new" }];
+    expect(await finish(runs.draftInClearChat("/review:deep "))).toBeNull();
+    expect(typed.at(-1)).toBe(paste("/review:deep "));
+  });
+
+  test("reports that keep failing after the clear say the chat may be cleared", async () => {
+    backend.sessions = [{ t1: "old" }, new Error("disk gone")];
+    const why = await finish(runs.draftInClearChat("/review:deep "));
+    expect(why).toContain("may have been cleared");
+    expect(why).toContain("disk gone");
+  });
+
+  test("Claude leaving after the clear gets nothing pasted into its shell", async () => {
+    write = (text) => {
+      typed.push(text);
+      if (text === "\r") live = async () => false;
+    };
+    expect(await finish(runs.draftInClearChat("/review:deep "))).toContain("Claude left");
+    expect(typed).toEqual([paste("/clear"), "\r"]);
+  });
+
+  test("Claude leaving between a command's paste and its Enter gets no Enter", async () => {
+    write = (text) => {
+      typed.push(text);
+      live = async () => false;
+    };
+    expect(await finish(runs.sendCommand("/reload-plugins"))).toContain("Claude left");
+    expect(typed).toEqual([paste("/reload-plugins")]);
+  });
+
+  test("a tab that takes no input says so, and is free again afterwards", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    write = () => Promise.reject("closed");
+    expect(await finish(runs.sendCommand("/x"))).toBe("Could not type into tab 1: closed");
+    expect(locks).toEqual([true, false]);
+    write = (text) => void typed.push(text);
+    expect(await finish(runs.sendCommand("/x"))).toBeNull();
+  });
+
+  test("is refused when it cannot be known whether a flow runs in the tab", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    backend.runsReplies = [Promise.reject("no database")];
+    expect(await finish(runs.sendCommand("/x"))).toContain("whether a flow runs");
+    expect(typed).toEqual([]);
+  });
+
+  test("control characters in the text cannot end its paste", async () => {
+    await finish(runs.sendCommand("/x\x1b[201~\r\x9b"));
+    expect(typed[0]).toBe(paste("/x[201~"));
+  });
+
+  test("a flow pressed while a command waits for its clear says why it does not start", async () => {
+    const pick = runs.draftInClearChat("/review:deep ");
+    await vi.advanceTimersByTimeAsync(0);
+    await runs.start({ id: 1, name: "Deploy", archived: false, clear: false, unconfirmed: false });
+    expect(boxErrors.at(-1)).toContain("command is being typed");
+    expect(backend.calls).not.toContain("flow_start");
+    await finish(pick);
   });
 
   test("a second pick while the first waits for its clear types nothing", async () => {

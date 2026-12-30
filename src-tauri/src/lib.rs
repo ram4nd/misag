@@ -635,7 +635,10 @@ mod tests {
                 name: "review".into(),
                 marketplace: "market".into(),
                 version: "1.0.0".into(),
-                commands: vec![plugins::Command { name: "review:check".into(), description: "Check it".into(), kind: plugins::Kind::Skill }],
+                commands: [plugins::Kind::Command, plugins::Kind::Skill, plugins::Kind::Agent, plugins::Kind::Workflow]
+                    .map(|kind| plugins::Command { name: "review:check".into(), description: "Check it".into(), kind })
+                    .into(),
+                problem: None,
             },
         });
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/ipc.fixtures.json");

@@ -300,6 +300,8 @@ let historyUnreadable: number;
 let pinnedSessions: Set<string>;
 /** Gates the next claude_history calls wait on, one each, in order. */
 let historyGates: Promise<void>[];
+/** The enabled Claude plugins (claude_plugins). */
+let enabledPlugins: unknown[] = [];
 /** The session each tab's hook reported, by tab id (claude_tab_sessions). */
 let tabSessions: Record<string, string>;
 
@@ -603,7 +605,7 @@ beforeEach(() => {
         return { sessions: [...pinned, ...rest.slice(0, limit)], more: rest.length > limit, unreadable: historyUnreadable };
       });
     }
-    if (cmd === "claude_plugins") return [];
+    if (cmd === "claude_plugins") return enabledPlugins;
     if (cmd === "claude_session_pin") {
       const { id, pinned } = args as { id: string; pinned: boolean };
       if (pinned) pinnedSessions.add(id);
@@ -6868,5 +6870,49 @@ describe("startup and dispose", () => {
     await startApp();
     await clickTerminal();
     expect(tabNames()).toEqual(["shell 1"]);
+  });
+});
+
+describe("the Plugins box in the app", () => {
+  const typed = () => callsOf("pty_write").map((c) => new TextDecoder().decode(new Uint8Array(c.args.data as number[])));
+  const box = () => document.querySelector<HTMLElement>("#plugins-box")!;
+
+  beforeEach(() => {
+    enabledPlugins = [
+      { name: "review", marketplace: "m", version: "1", problem: null, commands: [{ name: "review:deep", description: "", kind: "skill" }] },
+    ];
+  });
+  afterEach(() => {
+    enabledPlugins = [];
+  });
+
+  test("a click shows the Claude tab over any page, clears its chat and types the command unsent", async () => {
+    await startApp();
+    await openClaudeTabs(1);
+    const { tabId } = spawns()[0];
+    tabSessions = { [tabId]: "old" };
+    document.querySelector<HTMLButtonElement>("#open-settings")!.click();
+    await settle();
+    box().querySelector<HTMLButtonElement>("button.row.command")!.click();
+    await settle();
+    expect(tabs()[0].classList.contains("active")).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(typed()).toEqual(["\x1b[200~/clear\x1b[201~", "\r"]);
+    // A key pressed meanwhile is held back, and says who is typing.
+    terms()[0].onData!("x");
+    expect(noticeText()).toContain("misag is typing into");
+    tabSessions = { [tabId]: "new" };
+    await vi.advanceTimersByTimeAsync(300);
+    expect(typed()).toEqual(["\x1b[200~/clear\x1b[201~", "\r", "\x1b[200~/review:deep \x1b[201~"]);
+  });
+
+  test("the reload button has Claude reload its plugins and reads the list again", async () => {
+    await startApp();
+    await openClaudeTabs(1);
+    const read = callsOf("claude_plugins").length;
+    box().querySelector<HTMLButtonElement>(".refresh")!.click();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(typed()).toEqual(["\x1b[200~/reload-plugins\x1b[201~", "\r"]);
+    expect(callsOf("claude_plugins")).toHaveLength(read + 1);
   });
 });

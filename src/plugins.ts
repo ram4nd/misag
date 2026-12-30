@@ -14,6 +14,8 @@ export interface Plugin {
   marketplace: string;
   version: string;
   commands: Command[];
+  /** Why some commands may be missing, or null. */
+  problem: string | null;
 }
 
 export interface PluginsOptions {
@@ -32,6 +34,11 @@ export interface Plugins {
   /** Reads the plugins again, keeping open ones open. */
   reload(): Promise<void>;
 }
+
+/** The command's full name, as Claude knows it. */
+const fullName = (c: Command) => (c.kind === "agent" ? c.name : `/${c.name}`);
+/** The start of a prompt that uses the command. */
+const promptFor = (c: Command) => (c.kind === "agent" ? `Use the ${c.name} agent to ` : `${fullName(c)} `);
 
 /** How each kind of command is marked: its icon and the name on hover. */
 const KINDS: Record<Command["kind"], [Parameters<typeof icon>[0], string]> = {
@@ -59,11 +66,11 @@ export function createPlugins(opts: PluginsOptions): Plugins {
     const li = document.createElement("li");
     const row = document.createElement("button");
     row.type = "button";
-    row.onclick = async () => showError(await opts.onPick(c.kind === "agent" ? `Use the ${c.name} agent to ` : `/${c.name} `));
+    row.onclick = async () => showError(await opts.onPick(promptFor(c)));
     row.className = `row command ${c.kind}`;
     row.style.paddingLeft = "30px";
-    const full = c.kind === "agent" ? c.name : `/${c.name}`;
-    row.title = c.description ? `${full}\n${c.description}` : full;
+    const full = fullName(c);
+    row.title = [full, c.description, "Click to clear the chat and type this, unsent"].filter(Boolean).join("\n");
     const [glyph, label] = KINDS[c.kind];
     const kind = span("kind");
     kind.title = label;
@@ -82,14 +89,20 @@ export function createPlugins(opts: PluginsOptions): Plugins {
     row.type = "button";
     row.className = "row";
     row.style.paddingLeft = "8px";
-    row.title = `${key} ${p.version}`;
+    row.title = `${key} ${p.version}${p.problem ? `\n${p.problem}` : ""}`;
     const chevron = span("chevron");
     const kind = span("kind");
     kind.append(icon("plug", 14));
     row.append(chevron, kind, span("name", p.name));
     const children = document.createElement("ul");
     children.append(...p.commands.map((c) => command(p.name, c)));
-    if (!p.commands.length) {
+    if (p.problem) {
+      const problem = document.createElement("li");
+      problem.className = "note error";
+      problem.style.paddingLeft = "34px";
+      problem.textContent = p.problem;
+      children.prepend(problem);
+    } else if (!p.commands.length) {
       const none = document.createElement("li");
       none.className = "note";
       none.style.paddingLeft = "34px";
@@ -121,7 +134,7 @@ export function createPlugins(opts: PluginsOptions): Plugins {
   function render(message: string | null) {
     tree.replaceChildren(...shown.map(item));
     showError(message);
-    hint.textContent = "No plugins enabled. Install one in Claude with /plugin.";
+    hint.textContent = "No plugins you installed are enabled. Install one in Claude with /plugin.";
   }
 
   async function reload() {

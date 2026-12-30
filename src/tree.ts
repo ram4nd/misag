@@ -78,20 +78,19 @@ export function createTree(el: HTMLUListElement, opts: TreeOptions): Tree {
   ): Promise<Listing | undefined> {
     // A folder opened again keeps its old entries until the new listing arrives.
     if (!ul.children.length) ul.replaceChildren(note("Loading…", depth));
-    let listing: Listing;
     try {
-      listing = await opts.list(dir);
+      const listing = await opts.list(dir);
+      const base = listing.dir.replace(/[\\/]+$/, "");
+      const items = listing.entries.map((e) => item(`${base}${WINDOWS ? "\\" : "/"}${e.name}`, e, depth, pending));
+      if (!items.length) items.push(note(listing.skipped ? `No visible entries (${listing.skipped} hidden)` : "Empty", depth));
+      if (listing.truncated) items.push(note("More entries not shown", depth));
+      ul.replaceChildren(...items);
+      return listing;
     } catch (err) {
       console.error("misag: could not list", dir, err);
       ul.replaceChildren(note(opts.errorText(err), depth, true));
       return undefined;
     }
-    const base = listing.dir.replace(/[\\/]+$/, "");
-    const items = listing.entries.map((e) => item(`${base}${WINDOWS ? "\\" : "/"}${e.name}`, e, depth, pending));
-    if (!items.length) items.push(note(listing.skipped ? `No visible entries (${listing.skipped} hidden)` : "Empty", depth));
-    if (listing.truncated) items.push(note("More entries not shown", depth));
-    ul.replaceChildren(...items);
-    return listing;
   }
 
   /** `row` in a line with a button that opens Claude in `dir`, shown on hover or focus. */

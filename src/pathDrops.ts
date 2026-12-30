@@ -23,7 +23,7 @@ export interface PathTypingOptions {
   pageShown(): boolean;
   /** Whether the tab is still open. */
   isOpen(s: Session): boolean;
-  /** Whether typing into the tab is held back while a flow types there (and says so). */
+  /** Whether typing into the tab is held back while misag (a flow or a plugin command) types there (and says so). */
   heldBack(s: Session): boolean;
   /** Notes what is typed into the tab, for its flow run. */
   typed(s: Session, text: string): void;

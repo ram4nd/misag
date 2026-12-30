@@ -169,6 +169,10 @@ describe("native sounds", () => {
     expect(FakeContext.made[0].started).toHaveLength(1);
     expect(onFail).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
+    // One failed question does not decide it for good.
+    backend.native = true;
+    expect(await sounds.playSound("pop", onFail)).toBe(true);
+    expect(backend.play).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -79,8 +79,8 @@ export interface Tabs {
   /** Writes to the tab's program; rejects when it does not take it. */
   write(s: Session, data: Uint8Array): Promise<void>;
   /**
-   * Whether the person's typing into `s` is held back because a flow is typing its
-   * prompt there; says so, so the keys do not seem lost.
+   * Whether the person's typing into `s` is held back because misag (a flow or a
+   * plugin command) is typing there; says so, so the keys do not seem lost.
    */
   heldBack(s: Session): boolean;
   /** The tab's label, with its folder under the home directory shown as `~`. */
@@ -341,7 +341,7 @@ export function createTabs(opts: TabsOptions): Tabs {
 
   function heldBack(s: Session): boolean {
     if (!runs.locked(s)) return false;
-    notices.set("flow-typing", `A flow is sending its prompt to ${label(s)}; typing there is paused until it has.`);
+    notices.set("flow-typing", `misag is typing into ${label(s)}; typing there is paused until it has.`);
     return true;
   }
 

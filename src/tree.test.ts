@@ -65,6 +65,21 @@ afterEach(() => {
 });
 
 describe("reload", () => {
+  test("a listing that cannot be shown says so, and does not stop later reloads", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const good = fs["/p"];
+    fs["/p"] = null as unknown as typeof good;
+    tree.reload();
+    await settle();
+    expect(el.hasAttribute("aria-busy")).toBe(false);
+    expect(el.querySelector(".note.error")).not.toBeNull();
+    fs["/p"] = good;
+    tree.reload();
+    await settle();
+    expect(rows()).toContain("f.txt");
+    vi.restoreAllMocks();
+  });
+
   test("keeps the tree, busy, until every open folder is listed again, then puts the scroll back", async () => {
     row("a").click();
     await settle();

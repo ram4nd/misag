@@ -398,13 +398,15 @@ body.resizing-flow-panel, body.resizing-flow-panel * { cursor: col-resize !impor
 /* A tab whose flow run waits for the person. */
 .tab.needs-you .name::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #e8710a; vertical-align: middle; }
 
-/* ---------- session history (see src/history.ts) ---------- */
+/* ---------- plugins (see src/plugins.ts) ---------- */
 /* The name keeps its width; the description takes what is left, cut short to one line. */
 #plugins-box .row.command .name { flex: none; max-width: 100%; }
 #plugins-box .row.command .description { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 #plugins-box .hint, #plugins-box .error { margin: 4px 10px; color: var(--muted); }
 #plugins-box .error { color: #b3261e; }
 #plugins-box [hidden] { display: none; }
+
+/* ---------- session history (see src/history.ts) ---------- */
 #history-box .sessions { list-style: none; margin: 0; padding: 2px 0; }
 #history-box .sessions li { display: flex; align-items: center; padding-right: 6px; }
 #history-box .sessions li:hover { background: var(--hover); }
