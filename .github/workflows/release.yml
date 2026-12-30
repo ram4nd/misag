@@ -128,7 +128,7 @@ jobs:
       # unsigned build must not have them at all. The unsigned copy reuses this step's
       # `with:` through the &tauri-with anchor, so only their env differs. Both are pinned
       # to v1's commit, as the signed one gets the signing credentials.
-      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
         id: tauri-signed
         if: env.MISAG_SIGN_MACOS == 'true'
         env:
@@ -150,7 +150,7 @@ jobs:
           uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}
           args: ${{ matrix.args }}
 
-      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
         id: tauri-unsigned
         if: env.MISAG_SIGN_MACOS != 'true'
         env:
