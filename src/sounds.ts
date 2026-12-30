@@ -1,3 +1,6 @@
+import { invoke } from "@tauri-apps/api/core";
+import finishSounds from "./finishSounds.json";
+
 /** The sounds that can play when Claude in a tab finishes: mirrors `settings::FinishSound`. */
 export const FINISH_SOUNDS = ["off", "chime", "bell", "pop"] as const;
 export type FinishSound = (typeof FINISH_SOUNDS)[number];
@@ -11,20 +14,16 @@ export function isFinishSound(value: unknown): value is FinishSound {
 }
 
 /** A tone: its frequency (Hz), when it starts and how long it rings (s, above 0), and its loudness (0 to 1). */
-type Tone = { freq: number; at: number; length: number; gain: number; wave?: OscillatorType };
+type Tone = { freq: number; at: number; length: number; gain: number; wave?: "sine" | "triangle" };
 
-/** Each sound as tones, made with Web Audio so no sound files ship with the app. */
-const SOUNDS: Record<Sound, Tone[]> = {
-  chime: [
-    { freq: 880, at: 0, length: 0.5, gain: 0.25 },
-    { freq: 1318.5, at: 0.12, length: 0.7, gain: 0.2 },
-  ],
-  bell: [
-    { freq: 660, at: 0, length: 1.2, gain: 0.25 },
-    { freq: 1650, at: 0, length: 0.6, gain: 0.08 },
-  ],
-  pop: [{ freq: 520, at: 0, length: 0.12, gain: 0.3, wave: "triangle" }],
-};
+/**
+ * Each sound as tones, made with Web Audio here and as a WAV by the backend on
+ * macOS (src-tauri/src/sound.rs reads the same file), so no sound files ship with
+ * the app. `quiet` is the loudness each tone starts and ends at, and `attack` how
+ * long it takes to reach its own (s).
+ */
+const SHAPE = finishSounds as { quiet: number; attack: number; sounds: Record<Sound, Tone[]> };
+const SOUNDS = SHAPE.sounds;
 
 /**
  * How long a context gets to start running before it is replaced (ms). Outputs
@@ -32,6 +31,26 @@ const SOUNDS: Record<Sound, Tone[]> = {
  * and tones scheduled on a context still play once it runs, so this is generous.
  */
 const START_WAIT_MS = 3000;
+
+/**
+ * Whether the backend plays the sounds (on macOS, where WebKit's Web Audio can go
+ * silent after a while while saying it runs), asked of it once, by the first sound.
+ */
+let native: Promise<boolean> | null = null;
+/** True once the backend said it plays the sounds, so priming Web Audio is no use. */
+let backendPlays = false;
+
+/** Asks the backend once whether it plays the sounds; one that cannot be asked does not. */
+function nativeSounds(): Promise<boolean> {
+  native ??= invoke("sound_native").then(
+    (answer) => (backendPlays = answer === true),
+    (err) => {
+      console.warn("misag: could not ask the backend whether it plays sounds, so the webview plays them", err);
+      return false;
+    },
+  );
+  return native;
+}
 
 /** The one audio context for the page, or null until a sound or a key makes one. */
 let context: AudioContext | null = null;
@@ -153,9 +172,9 @@ function schedule(ctx: AudioContext, name: Sound) {
     osc.type = tone.wave ?? "sine";
     osc.frequency.value = tone.freq;
     const start = now + tone.at;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(tone.gain, start + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + tone.length);
+    gain.gain.setValueAtTime(SHAPE.quiet, start);
+    gain.gain.exponentialRampToValueAtTime(tone.gain, start + SHAPE.attack);
+    gain.gain.exponentialRampToValueAtTime(SHAPE.quiet, start + tone.length);
     osc.connect(gain).connect(ctx.destination);
     osc.start(start);
     osc.stop(start + tone.length);
@@ -210,9 +229,13 @@ async function play(name: Sound): Promise<void> {
  * interrupted, or running with its clock stopped (see `stalled`). Called on a key
  * or click: WebKitGTK keeps a context started without one suspended, so a sound
  * played later from a timer would not be heard. (On macOS wry lets audio play
- * without one, so this matters mostly on Linux.)
+ * without one, so this matters mostly on Linux.) Does nothing once the backend
+ * said it plays the sounds.
  */
 export function primeAudio() {
+  // Asked now so that, where the backend plays the sounds, later keys stop priming.
+  void nativeSounds();
+  if (backendPlays) return;
   try {
     let ctx = audio();
     if (stopped(ctx) || stalled(ctx)) {
@@ -233,19 +256,25 @@ export function primeAudio() {
 }
 
 /**
- * Plays the sound. Its tones are scheduled on the audio context at once and play
- * when it runs. A context that is closed, interrupted or running with its clock
- * stopped, or still not running
- * after `START_WAIT_MS`, is closed and replaced by a new one, so a sound may be
- * up to that late; if the new one does not run within as long either, or Web
- * Audio is missing or fails, calls `onFail` once with why and plays nothing.
- * Resolves true once the sound is scheduled on a running context; never rejects,
- * so callers need not wait on it.
+ * Plays the sound. On macOS the backend plays it (see `sound_play`), resolving
+ * true once it has played, or calling `onFail` with why it did not; the next
+ * sound asks the backend again.
+ *
+ * Elsewhere its tones are scheduled on the audio context at once and play when
+ * it runs. A context that is closed, interrupted or running with its clock
+ * stopped, or still not running after `START_WAIT_MS`, is closed and replaced by
+ * a new one, so a sound may be up to that late; if the new one does not run
+ * within as long either, or Web Audio is missing or fails, calls `onFail` once
+ * with why and plays nothing. Resolves true once the sound is scheduled on a
+ * running context.
+ *
+ * Never rejects, so callers need not wait on it.
  */
 export async function playSound(name: Sound, onFail: (err: unknown) => void): Promise<boolean> {
   let failure: unknown;
   try {
-    await play(name);
+    if (await nativeSounds()) await invoke("sound_play", { sound: name });
+    else await play(name);
     return true;
   } catch (err) {
     failure = err;

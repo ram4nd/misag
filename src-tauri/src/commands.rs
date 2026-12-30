@@ -8,7 +8,7 @@ use crate::flows::{self, Graph};
 use crate::layout::{Layout, TabId};
 use crate::runs;
 use crate::session::{self, Launch, SpawnError, Sessions, SpawnRequest};
-use crate::settings::{skips_permissions, Settings};
+use crate::settings::{skips_permissions, FinishSound, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -594,6 +594,30 @@ pub fn settings_save(db: State<'_, Db>, settings: Settings) -> Result<Settings, 
     Ok(db.save_settings(settings.validated(&stored)?)?)
 }
 
+/// Whether the backend plays the finish sounds (`sound_play`): on macOS, where the
+/// webview's Web Audio can go silent after a while. Elsewhere the webview plays them.
+#[tauri::command]
+pub fn sound_native() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// Plays the finish sound and returns once it has played (see `sound::play`), from
+/// a WAV file kept in the app's cache folder. Only on macOS (see `sound_native`).
+#[tauri::command(async)]
+pub fn sound_play(app: tauri::AppHandle, sound: FinishSound) -> Result<(), CommandError> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let dir = app.path().app_cache_dir().map_err(|e| format!("could not find the cache folder for the sounds: {e}"))?;
+        Ok(crate::sound::play(&dir, sound)?)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, sound);
+        Err("the webview plays the finish sounds on this system".to_string().into())
+    }
+}
+
 #[tauri::command(async)]
 pub fn flows_list(db: State<'_, Db>) -> Result<Vec<FlowSummary>, CommandError> {
     Ok(db.list_flows()?)
@@ -894,6 +918,15 @@ pub fn claude_history(
         }
     }
     Ok(page)
+}
+
+/// The Claude Code plugins the user enabled, with their commands and skills, for the Plugins box.
+#[tauri::command(async)]
+pub fn claude_plugins() -> Result<Vec<crate::plugins::Plugin>, CommandError> {
+    let Some(config) = claude::projects_dir().and_then(|p| p.parent().map(Path::to_path_buf)) else {
+        return Err("Claude's config folder is unknown: neither CLAUDE_CONFIG_DIR nor your home folder is set".to_string().into());
+    };
+    Ok(crate::plugins::list(&config)?)
 }
 
 /// Pins a Claude session to the top of the Session history box, or unpins it.

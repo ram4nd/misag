@@ -1,7 +1,6 @@
 # Published under a day before the 0.5.2 release; plugin-dialog 2.9.0 has to match the Tauri 2.13 crate.
 minimumReleaseAgeExclude:
   - '@tauri-apps/plugin-dialog@2.9.0'
-  - 'lucide@1.85.0'
 # wterm scrolls to the input on its focus reports, so selecting scrolled-back text jumped to the bottom.
 patchedDependencies:
   '@wterm/dom@0.6.1': patches/@wterm__dom@0.6.1.patch

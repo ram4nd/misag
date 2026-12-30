@@ -30,18 +30,32 @@ export interface TreeOptions {
 export interface Tree {
   /** Roots the tree at `dir` unless it already is; a new root starts with its folders closed. */
   setRoot(dir: string): void;
-  /** Lists the root again, keeping open folders open. */
+  /**
+   * Lists the root again, keeping open folders open. The tree shown, its scroll and focus
+   * stay until every open folder is listed again (at most RELOAD_WAIT_MS); a reload while
+   * one waits is ignored.
+   */
   reload(): void;
   /** The root as listed, with `~` expanded; undefined until it has been listed. */
   listedRoot(): string | undefined;
 }
 
-/** A lazily listed directory tree in `el`: each folder is listed when it is opened. */
+/** How long a reload waits for its open folders before showing the ones still listing as loading. */
+export const RELOAD_WAIT_MS = 2000;
+
+/**
+ * A lazily listed directory tree in `el`: each folder is listed when it is opened. A
+ * reload keeps the scroll of `el`'s parent, which is taken to be what scrolls the tree.
+ */
 export function createTree(el: HTMLUListElement, opts: TreeOptions): Tree {
   let root: string | undefined;
   let listedRoot: string | undefined;
   /** Folders the user opened, by path; a reload opens them again. */
   const expanded = new Set<string>();
+  /** Bumped by each render, so only the latest one is shown. */
+  let generation = 0;
+  /** Whether a reload is waiting to show its tree; `el` is marked busy meanwhile. */
+  const reloading = () => el.hasAttribute("aria-busy");
 
   function note(text: string, depth: number, error = false): HTMLLIElement {
     const li = document.createElement("li");
@@ -53,10 +67,16 @@ export function createTree(el: HTMLUListElement, opts: TreeOptions): Tree {
 
   /**
    * Fills `ul` with one level of `dir`, opening the folders that were open before. A
-   * tree replaced meanwhile only fills its own detached list.
+   * tree replaced meanwhile only fills its own detached list. The listings of the
+   * folders it opens are added to `pending`, when given.
    */
-  async function fill(ul: HTMLUListElement, dir: string, depth: number): Promise<Listing | undefined> {
-    // A reload keeps what is shown until the new listing arrives.
+  async function fill(
+    ul: HTMLUListElement,
+    dir: string,
+    depth: number,
+    pending?: Promise<unknown>[],
+  ): Promise<Listing | undefined> {
+    // A folder opened again keeps its old entries until the new listing arrives.
     if (!ul.children.length) ul.replaceChildren(note("Loading…", depth));
     let listing: Listing;
     try {
@@ -67,7 +87,7 @@ export function createTree(el: HTMLUListElement, opts: TreeOptions): Tree {
       return undefined;
     }
     const base = listing.dir.replace(/[\\/]+$/, "");
-    const items = listing.entries.map((e) => item(`${base}${WINDOWS ? "\\" : "/"}${e.name}`, e, depth));
+    const items = listing.entries.map((e) => item(`${base}${WINDOWS ? "\\" : "/"}${e.name}`, e, depth, pending));
     if (!items.length) items.push(note(listing.skipped ? `No visible entries (${listing.skipped} hidden)` : "Empty", depth));
     if (listing.truncated) items.push(note("More entries not shown", depth));
     ul.replaceChildren(...items);
@@ -88,7 +108,7 @@ export function createTree(el: HTMLUListElement, opts: TreeOptions): Tree {
     return line;
   }
 
-  function item(path: string, entry: Entry, depth: number): HTMLLIElement {
+  function item(path: string, entry: Entry, depth: number, pending?: Promise<unknown>[]): HTMLLIElement {
     const li = document.createElement("li");
     const row = document.createElement("button");
     row.className = "row";
@@ -111,25 +131,38 @@ export function createTree(el: HTMLUListElement, opts: TreeOptions): Tree {
     li.append(withClaudeButton(row, path));
     const children = document.createElement("ul");
     li.append(children);
-    const show = (open: boolean) => {
+    const show = (open: boolean, pending?: Promise<unknown>[]) => {
       chevron.replaceChildren(icon(open ? "chevron-down" : "chevron-right", 14));
       kind.replaceChildren(icon(open ? "folder-open" : "folder", 14));
       children.hidden = !open;
       row.setAttribute("aria-expanded", String(open));
       // Listed each time it is opened, so a large tree costs nothing until it is explored.
-      if (open) void fill(children, path, depth + 1);
+      if (open) {
+        const listed = fill(children, path, depth + 1, pending);
+        pending?.push(listed);
+      }
     };
     row.onclick = () => {
       const open = !expanded.has(path);
       if (open) expanded.add(path);
       else expanded.delete(path);
       show(open);
+      // The waiting tree was built from the folders open before: build it again.
+      if (reloading() && root !== undefined) void render(root, true);
     };
-    show(expanded.has(path));
+    show(expanded.has(path), pending);
     return li;
   }
 
-  function render(dir: string) {
+  /**
+   * Shows the tree of `dir`. With `keep`, the tree shown stays, marked busy, until every
+   * open folder is listed again or RELOAD_WAIT_MS passes, and then is swapped in place,
+   * so neither it, its scroll nor its focus jumps.
+   */
+  async function render(dir: string, keep = false) {
+    const mine = ++generation;
+    if (keep) el.setAttribute("aria-busy", "true");
+    else el.removeAttribute("aria-busy");
     const head = document.createElement("li");
     const label = document.createElement("div");
     label.className = "row root";
@@ -137,10 +170,39 @@ export function createTree(el: HTMLUListElement, opts: TreeOptions): Tree {
     label.title = dir;
     const children = document.createElement("ul");
     head.append(withClaudeButton(label, dir));
-    el.replaceChildren(head, children);
-    void fill(children, dir, 1).then((listing) => {
-      if (listing && root === dir) listedRoot = listing.dir;
+    if (!keep) el.replaceChildren(head, children);
+    const pending: Promise<unknown>[] = [];
+    const rootListed = fill(children, dir, 1, keep ? pending : undefined).then((listing) => {
+      if (listing && mine === generation) listedRoot = listing.dir;
     });
+    if (!keep) return;
+    const allListed = (async () => {
+      await rootListed;
+      // Each folder adds the folders it opens before its own listing settles.
+      while (pending.length) await pending.shift();
+    })();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Folders still listing after the wait fill in once their listing arrives.
+    await Promise.race([allListed, new Promise((r) => (timer = setTimeout(r, RELOAD_WAIT_MS)))]);
+    clearTimeout(timer);
+    if (mine === generation) swap(head, children);
+  }
+
+  /** Replaces the tree shown, keeping its scroll and the row that has focus. */
+  function swap(...nodes: HTMLElement[]) {
+    const scroller = el.parentElement;
+    const top = scroller?.scrollTop ?? 0;
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && el.contains(active) ? active : undefined;
+    el.replaceChildren(...nodes);
+    el.removeAttribute("aria-busy");
+    if (scroller) scroller.scrollTop = top;
+    if (focused) {
+      const same = [...el.querySelectorAll<HTMLElement>("button")].find(
+        (b) => b.className === focused.className && b.title === focused.title,
+      );
+      same?.focus({ preventScroll: true });
+    }
   }
 
   return {
@@ -149,10 +211,10 @@ export function createTree(el: HTMLUListElement, opts: TreeOptions): Tree {
       root = dir;
       listedRoot = undefined;
       expanded.clear();
-      render(dir);
+      void render(dir);
     },
     reload() {
-      if (root !== undefined) render(root);
+      if (root !== undefined && !reloading()) void render(root, true);
     },
     listedRoot: () => listedRoot,
   };

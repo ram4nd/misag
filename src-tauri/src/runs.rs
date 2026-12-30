@@ -850,7 +850,7 @@ pub fn start(conn: &mut Connection, flow_id: i64, tab_id: &TabId) -> Result<Star
     match inserted {
         // The one-run index is the only UNIQUE constraint an insert can break; any
         // other refusal (a CHECK, say) is reported as itself.
-        Err(rusqlite::Error::SqliteFailure(f, _)) if f.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => {
+        Err(rusqlite::Error::SqliteFailure(f, _)) if f.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => {
             return Err("this tab is already running a flow; stop that run first".into());
         }
         other => other.map_err(sql)?,

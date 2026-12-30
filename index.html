@@ -39,6 +39,18 @@
             <p class="error" role="alert" hidden></p>
           </div>
         </section>
+        <!-- The Claude Code plugins enabled for the user, with what each adds (see src/plugins.ts). -->
+        <section class="toolbox" id="plugins-box">
+          <header>
+            <button class="toggle" title="Collapse or expand"><span class="chevron" data-icon="chevron-down" data-size="14"></span>Plugins</button>
+            <button class="refresh" title="Reload the plugins, also in the active Claude tab (/reload-plugins)"><span data-icon="refresh-cw" data-size="14"></span></button>
+          </header>
+          <div class="body">
+            <ul class="tree plugins" role="tree"></ul>
+            <p class="hint" hidden></p>
+            <p class="error" role="alert" hidden></p>
+          </div>
+        </section>
         <!-- Claude sessions saved in any folder (see src/history.ts). -->
         <section class="toolbox" id="history-box">
           <header>

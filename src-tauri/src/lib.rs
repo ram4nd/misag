@@ -6,6 +6,7 @@ pub mod files;
 pub mod flow_file;
 pub mod flows;
 pub mod history;
+pub mod plugins;
 pub mod runs;
 pub mod layout;
 #[cfg(unix)]
@@ -14,6 +15,8 @@ pub mod panic_log;
 pub mod proc_tree;
 pub mod session;
 pub mod settings;
+#[cfg(any(target_os = "macos", test))]
+mod sound;
 #[cfg(windows)]
 mod win;
 
@@ -485,9 +488,12 @@ pub fn run() {
             commands::claude_open_sessions,
             commands::settings_load,
             commands::settings_save,
+            commands::sound_native,
+            commands::sound_play,
             commands::fs_list,
             commands::claude_history,
             commands::claude_session_pin,
+            commands::claude_plugins,
             commands::claude_tab_sessions,
             commands::flows_list,
             commands::flow_create,
@@ -625,6 +631,12 @@ mod tests {
             "cleared": [runs::Cleared::Pending, runs::Cleared::Ready { prompt: Some("Go".into()) }, runs::Cleared::Gone],
             "flow": db::FlowSummary { id: 1, name: "Deploy".into(), archived: false, clear: true, unconfirmed: true },
             "page": history::Page { sessions: vec![past], more: true, unreadable: 0, gone_pins: Vec::new() },
+            "plugin": plugins::Plugin {
+                name: "review".into(),
+                marketplace: "market".into(),
+                version: "1.0.0".into(),
+                commands: vec![plugins::Command { name: "review:check".into(), description: "Check it".into(), kind: plugins::Kind::Skill }],
+            },
         });
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/ipc.fixtures.json");
         let text = serde_json::to_string_pretty(&values).unwrap() + "\n";

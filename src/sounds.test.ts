@@ -1,4 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+
+// The backend plays sounds itself only on macOS; elsewhere `sound_native` answers false and Web Audio plays them.
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const ipc = vi.mocked(invoke);
+/** What the backend answers: `sound_native`'s value (an Error rejects), and `sound_play`. */
+const backend = { native: false as unknown, play: vi.fn(async (_args: unknown): Promise<unknown> => null) };
 
 /** A stand-in AudioContext that records the oscillators started on it; jsdom has no Web Audio. */
 class FakeContext {
@@ -79,6 +86,17 @@ let sounds: typeof import("./sounds");
 beforeEach(async () => {
   FakeContext.made = [];
   FakeContext.failNext = null;
+  backend.native = false;
+  backend.play = vi.fn(async (_args: unknown): Promise<unknown> => null);
+  ipc.mockReset();
+  ipc.mockImplementation(async (cmd: string, args?: unknown) => {
+    if (cmd === "sound_native") {
+      if (backend.native instanceof Error) throw backend.native;
+      return backend.native;
+    }
+    if (cmd === "sound_play") return backend.play(args);
+    throw new Error(`unexpected command ${cmd}`);
+  });
   vi.stubGlobal("AudioContext", FakeContext);
   vi.resetModules();
   sounds = await import("./sounds");
@@ -88,6 +106,70 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("native sounds", () => {
+  test("where the backend plays sounds, Web Audio is not used, then or later", async () => {
+    backend.native = true;
+    const onFail = vi.fn();
+    expect(await sounds.playSound("bell", onFail)).toBe(true);
+    expect(backend.play).toHaveBeenCalledWith({ sound: "bell" });
+    sounds.primeAudio();
+    expect(await sounds.playSound("pop", onFail)).toBe(true);
+    expect(backend.play).toHaveBeenLastCalledWith({ sound: "pop" });
+    expect(FakeContext.made).toHaveLength(0);
+    expect(onFail).not.toHaveBeenCalled();
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "sound_native")).toHaveLength(1);
+  });
+
+  test("the first key asks the backend, so once it plays the sounds keys stop priming Web Audio", async () => {
+    backend.native = true;
+    sounds.primeAudio();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(FakeContext.made).toHaveLength(1);
+    // A closed context would be replaced by a prime that still ran.
+    FakeContext.made[0].state = "closed";
+    sounds.primeAudio();
+    expect(FakeContext.made).toHaveLength(1);
+    expect(ipc.mock.calls.filter(([cmd]) => cmd === "sound_native")).toHaveLength(1);
+  });
+
+  test("a sound the backend cannot play, even the first, reports why and the next one asks the backend again", async () => {
+    backend.native = true;
+    backend.play.mockRejectedValueOnce("afplay exit status: 1");
+    const onFail = vi.fn();
+    expect(await sounds.playSound("chime", onFail)).toBe(false);
+    expect(onFail).toHaveBeenCalledWith("afplay exit status: 1");
+    expect(await sounds.playSound("chime", onFail)).toBe(true);
+    expect(backend.play).toHaveBeenCalledTimes(2);
+    expect(onFail).toHaveBeenCalledTimes(1);
+    expect(FakeContext.made).toHaveLength(0);
+  });
+
+  test("where the backend does not play sounds, it is asked once and Web Audio plays them", async () => {
+    await sounds.playSound("pop", vi.fn());
+    await sounds.playSound("bell", vi.fn());
+    expect(ipc).toHaveBeenCalledTimes(1);
+    expect(backend.play).not.toHaveBeenCalled();
+    expect(FakeContext.made[0].started).toHaveLength(3);
+  });
+
+  test("an answer that is not true counts as the backend not playing sounds", async () => {
+    backend.native = null;
+    expect(await sounds.playSound("pop", vi.fn())).toBe(true);
+    expect(backend.play).not.toHaveBeenCalled();
+    expect(FakeContext.made[0].started).toHaveLength(1);
+  });
+
+  test("a backend that cannot be asked leaves the sounds to Web Audio", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    backend.native = new Error("Command sound_native not found");
+    const onFail = vi.fn();
+    expect(await sounds.playSound("pop", onFail)).toBe(true);
+    expect(FakeContext.made[0].started).toHaveLength(1);
+    expect(onFail).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("sounds", () => {
@@ -132,7 +214,11 @@ describe("sounds", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     sounds.primeAudio();
     const [old] = FakeContext.made;
+    await Promise.resolve();
+    // It stopped since, and will not resume.
+    old.state = "suspended";
     old.resumeResult = Promise.reject(new Error("no device"));
+    old.resumeResult.catch(() => {});
     const onFail = vi.fn();
     expect(await sounds.playSound("chime", onFail)).toBe(true);
     expect(old.closed).toBe(true);

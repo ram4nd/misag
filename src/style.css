@@ -72,8 +72,15 @@ body.dragging-tab, body.dragging-tab * { cursor: grabbing !important; }
 .tab .icon[data-kind="finished"] { width: 16px; height: 16px; }
 .tab .icon .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .tab.exited .icon { opacity: .5; }
-/* The loader spins (or pulses) by spin() in tabs.ts. */
+/* The loader spins by spin() in tabs.ts; its spokes, drawn clockwise, fade out behind the last. */
 .tab.busy .icon { color: #d97757; }
+.tab .icon[data-kind="loader"] path:nth-child(1) { opacity: .15; }
+.tab .icon[data-kind="loader"] path:nth-child(2) { opacity: .2; }
+.tab .icon[data-kind="loader"] path:nth-child(3) { opacity: .3; }
+.tab .icon[data-kind="loader"] path:nth-child(4) { opacity: .4; }
+.tab .icon[data-kind="loader"] path:nth-child(5) { opacity: .55; }
+.tab .icon[data-kind="loader"] path:nth-child(6) { opacity: .7; }
+.tab .icon[data-kind="loader"] path:nth-child(7) { opacity: .85; }
 
 /* ---------- notice ---------- */
 #notice {
@@ -148,6 +155,8 @@ body.dragging-toolbox, body.dragging-toolbox * { cursor: grabbing !important; us
 .tree .open-claude:hover { background: var(--hover); }
 .tree .line .row { padding-right: 30px; }
 .tree .row.root { font-weight: 600; cursor: default; }
+/* A reload is listing the open folders again; the tree shown stays until it is done. */
+.tree[aria-busy="true"] { cursor: progress; }
 .tree .row.root:hover { background: none; }
 .tree .note { padding: 2px 8px; color: var(--muted); white-space: nowrap; }
 .tree .note.error { color: #b3261e; white-space: normal; }
@@ -390,6 +399,12 @@ body.resizing-flow-panel, body.resizing-flow-panel * { cursor: col-resize !impor
 .tab.needs-you .name::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #e8710a; vertical-align: middle; }
 
 /* ---------- session history (see src/history.ts) ---------- */
+/* The name keeps its width; the description takes what is left, cut short to one line. */
+#plugins-box .row.command .name { flex: none; max-width: 100%; }
+#plugins-box .row.command .description { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+#plugins-box .hint, #plugins-box .error { margin: 4px 10px; color: var(--muted); }
+#plugins-box .error { color: #b3261e; }
+#plugins-box [hidden] { display: none; }
 #history-box .sessions { list-style: none; margin: 0; padding: 2px 0; }
 #history-box .sessions li { display: flex; align-items: center; padding-right: 6px; }
 #history-box .sessions li:hover { background: var(--hover); }

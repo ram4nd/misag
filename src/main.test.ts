@@ -603,6 +603,7 @@ beforeEach(() => {
         return { sessions: [...pinned, ...rest.slice(0, limit)], more: rest.length > limit, unreadable: historyUnreadable };
       });
     }
+    if (cmd === "claude_plugins") return [];
     if (cmd === "claude_session_pin") {
       const { id, pinned } = args as { id: string; pinned: boolean };
       if (pinned) pinnedSessions.add(id);
@@ -965,19 +966,16 @@ describe("tab icons", () => {
   });
 
   /** Records the Web Animations API calls (jsdom has none) while `body` runs. */
-  type Made = { el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; startTime: number | null; cancelled: boolean };
+  type Made = { el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; startTime: number | null };
   async function withAnimate(body: (made: Made[]) => Promise<void>) {
     const made: Made[] = [];
     const proto = Element.prototype as unknown as Record<string, unknown>;
     proto.animate = function (this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
-      const entry = { el: this, keyframes, options, startTime: null as number | null, cancelled: false };
+      const entry = { el: this, keyframes, options, startTime: null as number | null };
       made.push(entry);
       return {
         set startTime(t: number | null) {
           entry.startTime = t;
-        },
-        cancel() {
-          entry.cancelled = true;
         },
       } as unknown as Animation;
     };
@@ -997,7 +995,9 @@ describe("tab icons", () => {
       const spins = made.filter((m) => m.el === loader);
       expect(spins).toHaveLength(1);
       expect(spins[0].keyframes.at(-1)).toEqual({ transform: "rotate(360deg)" });
-      expect(spins[0].options).toMatchObject({ duration: 1000, iterations: Infinity });
+      expect(spins[0].options).toMatchObject({ duration: 1000, easing: "steps(8)", iterations: Infinity });
+      // One step per spoke.
+      expect(loader.querySelectorAll("path")).toHaveLength(8);
       // From the timeline's zero, so a loader built anew carries on where the last left off.
       expect(spins[0].startTime).toBe(0);
       // Claude's spinner frames start no new animation.
@@ -1007,7 +1007,7 @@ describe("tab icons", () => {
     });
   });
 
-  test("with reduced motion asked for, the loader pulses instead of spinning", async () => {
+  test("the loader spins with reduced motion asked for too, as it is the only sign that Claude works", async () => {
     // jsdom has no matchMedia.
     Object.defineProperty(window, "matchMedia", { configurable: true, value: (q: string) => ({ matches: q.includes("reduce") }) as MediaQueryList });
     onTestFinished(() => {
@@ -1017,42 +1017,9 @@ describe("tab icons", () => {
       await startApp();
       await clickClaude();
       terms()[0].onTitle!("◐ Claude Code");
-      const pulse = made.find((m) => m.el === tabs()[0].querySelector(".icon"))!;
-      expect(pulse.keyframes.at(-1)).toEqual({ opacity: 0.35 });
-      expect(pulse.options).toMatchObject({ duration: 1600, iterations: Infinity, direction: "alternate" });
-      expect(pulse.startTime).toBe(0);
-    });
-  });
-
-  test("a running loader switches between spinning and pulsing when reduced motion is turned on or off", async () => {
-    let reduce = false;
-    const listeners: (() => void)[] = [];
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      value: () =>
-        ({
-          get matches() {
-            return reduce;
-          },
-          addEventListener: (_: string, l: () => void) => listeners.push(l),
-        }) as unknown as MediaQueryList,
-    });
-    onTestFinished(() => {
-      delete (window as Partial<Window>).matchMedia;
-    });
-    await withAnimate(async (made) => {
-      await startApp();
-      await clickClaude();
-      terms()[0].onTitle!("◐ Claude Code");
-      const loader = tabs()[0].querySelector(".icon")!;
-      const of = () => made.filter((m) => m.el === loader);
-      expect(of()).toHaveLength(1);
-      reduce = true;
-      for (const l of listeners) l();
-      expect(of()).toHaveLength(2);
-      expect(of()[0].cancelled).toBe(true);
-      expect(of()[1].keyframes.at(-1)).toEqual({ opacity: 0.35 });
-      expect(of()[1].startTime).toBe(0);
+      const spins = made.filter((m) => m.el === tabs()[0].querySelector(".icon"));
+      expect(spins).toHaveLength(1);
+      expect(spins[0].keyframes.at(-1)).toEqual({ transform: "rotate(360deg)" });
     });
   });
 
@@ -2757,6 +2724,24 @@ describe("file tree", () => {
     await settle();
     fsTree["/p/src"].push({ name: "new.ts", dir: false });
     button(".refresh").click();
+    await settle();
+    expect(rows()).toEqual(["p", "src", "main.ts", "new.ts", "my notes.txt"]);
+  });
+
+  test("a reload keeps the tree until every open folder is listed again", async () => {
+    storedSettings = { ...DEFAULTS, workspace: "/p" };
+    await startApp();
+    await settle();
+    row("src").click();
+    await settle();
+    const shown = document.querySelector("#workspace-box .tree")!.innerHTML;
+    fsTree["/p/src"].push({ name: "new.ts", dir: false });
+    let release!: () => void;
+    fsGates["/p/src"] = new Promise((r) => (release = r));
+    button(".refresh").click();
+    await settle();
+    expect(document.querySelector("#workspace-box .tree")!.innerHTML).toBe(shown);
+    release();
     await settle();
     expect(rows()).toEqual(["p", "src", "main.ts", "new.ts", "my notes.txt"]);
   });
@@ -6379,17 +6364,17 @@ describe("toolbox order", () => {
 
   test("a toolbox dragged by its header moves, without collapsing, and the order is remembered", async () => {
     await startApp();
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
-    drag("history-box", 10);
-    expect(order()).toEqual(["history-box", "workspace-box", "flows-box"]);
-    expect(document.querySelector("#history-box")!.classList.contains("collapsed")).toBe(false);
-    drag("workspace-box", 290);
-    expect(order()).toEqual(["history-box", "flows-box", "workspace-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "plugins-box", "history-box"]);
+    drag("plugins-box", 10);
+    expect(order()).toEqual(["plugins-box", "workspace-box", "flows-box", "history-box"]);
+    expect(document.querySelector("#plugins-box")!.classList.contains("collapsed")).toBe(false);
+    drag("workspace-box", 190);
+    expect(order()).toEqual(["plugins-box", "flows-box", "workspace-box", "history-box"]);
     // Let go, it settles into its place.
     expect(document.querySelector<HTMLElement>("#workspace-box")!.style.transform).toBe("");
     // A fresh app on a fresh page.
     await startApp();
-    expect(order()).toEqual(["history-box", "flows-box", "workspace-box"]);
+    expect(order()).toEqual(["plugins-box", "flows-box", "workspace-box", "history-box"]);
   });
 
   test("with rounded toolbox heights a drag neither hangs nor flips the toolbox between two places", async () => {
@@ -6401,20 +6386,20 @@ describe("toolbox order", () => {
     await startApp();
     const moves = countMoves();
     // Grabbed 10px into the last toolbox (at 95), so its top is 10px above the mouse.
-    mouse(header("history-box"), "mousedown", 105);
+    mouse(header("plugins-box"), "mousedown", 105);
     mouse(document, "mousemove", 100);
     // Top at 71.5: just above the middle of the one before (48 + 24), and once moved there
     // its bottom (119.5) would be just below the middle of the one after it (95 + 24).
     mouse(document, "mousemove", 81.5);
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "plugins-box", "history-box"]);
     // Clearly above that middle (top at 65): it moves up, once.
     mouse(document, "mousemove", 75);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "plugins-box", "flows-box", "history-box"]);
     for (let i = 0; i < 3; i++) mouse(document, "mousemove", 81.5);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "plugins-box", "flows-box", "history-box"]);
     mouse(document, "mousemove", 10);
     mouse(document, "mouseup", 10);
-    expect(order()).toEqual(["history-box", "workspace-box", "flows-box"]);
+    expect(order()).toEqual(["plugins-box", "workspace-box", "flows-box", "history-box"]);
     expect(moves()).toBe(2);
   });
 
@@ -6422,33 +6407,33 @@ describe("toolbox order", () => {
     await startApp();
     const keyOn = (id: string, key: string) =>
       header(id).dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true }));
-    keyOn("history-box", "ArrowUp");
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    keyOn("plugins-box", "ArrowUp");
+    expect(order()).toEqual(["workspace-box", "plugins-box", "flows-box", "history-box"]);
     keyOn("workspace-box", "ArrowDown");
-    expect(order()).toEqual(["history-box", "workspace-box", "flows-box"]);
+    expect(order()).toEqual(["plugins-box", "workspace-box", "flows-box", "history-box"]);
     expect(document.activeElement).toBe(header("workspace-box"));
     await startApp();
-    expect(order()).toEqual(["history-box", "workspace-box", "flows-box"]);
+    expect(order()).toEqual(["plugins-box", "workspace-box", "flows-box", "history-box"]);
   });
 
   test("Reset sidebar on the Settings page restores the order and opens every toolbox", async () => {
     await startApp();
-    drag("history-box", 10);
+    drag("plugins-box", 10);
     header("flows-box").click();
     document.querySelector<HTMLButtonElement>("#open-settings")!.click();
     await settle();
     document.querySelector<HTMLButtonElement>("#settings .reset-sidebar")!.click();
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "plugins-box", "history-box"]);
     expect(document.querySelector("#flows-box")!.classList.contains("collapsed")).toBe(false);
     await startApp();
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "plugins-box", "history-box"]);
     expect(document.querySelector("#flows-box")!.classList.contains("collapsed")).toBe(false);
   });
 
   test("a drag released outside the window does not swallow a later click", async () => {
     await startApp();
     const start = 210;
-    mouse(header("history-box"), "mousedown", start);
+    mouse(header("plugins-box"), "mousedown", start);
     mouse(document, "mousemove", start + 2);
     mouse(document, "mousemove", 10);
     mouse(document, "mouseup", 10);
@@ -6460,26 +6445,26 @@ describe("toolbox order", () => {
 
   test("a drag ends where it is when the window loses focus or the mouseup goes elsewhere", async () => {
     await startApp();
-    const box = () => document.querySelector<HTMLElement>("#history-box")!;
+    const box = () => document.querySelector<HTMLElement>("#plugins-box")!;
     // Another program takes focus mid-drag, so the mouseup never comes.
-    mouse(header("history-box"), "mousedown", 210);
+    mouse(header("plugins-box"), "mousedown", 210);
     mouse(document, "mousemove", 212);
     mouse(document, "mousemove", 110);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "plugins-box", "flows-box", "history-box"]);
     window.dispatchEvent(new Event("blur"));
     expect(document.body.classList.contains("dragging-toolbox")).toBe(false);
     expect(box().classList.contains("dragging")).toBe(false);
     expect(box().style.transform).toBe("");
-    expect(JSON.parse(localStorage.getItem("misag.toolboxOrder")!)).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(JSON.parse(localStorage.getItem("misag.toolboxOrder")!)).toEqual(["workspace-box", "plugins-box", "flows-box", "history-box"]);
     mouse(document, "mousemove", 10);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "plugins-box", "flows-box", "history-box"]);
     // Let go outside the window: the next move comes with no button held.
-    mouse(header("history-box"), "mousedown", 110);
+    mouse(header("plugins-box"), "mousedown", 110);
     mouse(document, "mousemove", 125);
     expect(document.body.classList.contains("dragging-toolbox")).toBe(true);
     mouse(document, "mousemove", 10, 0);
     expect(document.body.classList.contains("dragging-toolbox")).toBe(false);
-    expect(order()).toEqual(["workspace-box", "history-box", "flows-box"]);
+    expect(order()).toEqual(["workspace-box", "plugins-box", "flows-box", "history-box"]);
   });
 
   test("a click without a drag still collapses", async () => {
@@ -6488,23 +6473,23 @@ describe("toolbox order", () => {
     mouse(document, "mouseup", 111);
     header("flows-box").click();
     expect(document.querySelector("#flows-box")!.classList.contains("collapsed")).toBe(true);
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "plugins-box", "history-box"]);
   });
 
   test("a stored order with unknown or missing toolboxes keeps the others in place", async () => {
     localStorage.setItem("misag.toolboxOrder", JSON.stringify(["flows-box", "gone-box"]));
     await startApp();
-    expect(order()).toEqual(["flows-box", "workspace-box", "history-box"]);
+    expect(order()).toEqual(["flows-box", "workspace-box", "plugins-box", "history-box"]);
     localStorage.setItem("misag.toolboxOrder", "not json");
     await startApp();
-    expect(order()).toEqual(["workspace-box", "flows-box", "history-box"]);
+    expect(order()).toEqual(["workspace-box", "flows-box", "plugins-box", "history-box"]);
   });
 
   test("the settings of the removed Git box are dropped", async () => {
-    localStorage.setItem("misag.toolboxOrder", JSON.stringify(["git-box", "history-box", "flows-box", "workspace-box"]));
+    localStorage.setItem("misag.toolboxOrder", JSON.stringify(["git-box", "plugins-box", "flows-box", "workspace-box"]));
     localStorage.setItem("misag.toolbox.git.collapsed", "1");
     await startApp();
-    expect(order()).toEqual(["history-box", "flows-box", "workspace-box"]);
+    expect(order()).toEqual(["plugins-box", "flows-box", "workspace-box", "history-box"]);
     expect(localStorage.getItem("misag.toolbox.git.collapsed")).toBeNull();
   });
 });
@@ -6514,9 +6499,9 @@ describe("sidebar width", () => {
   const resizer = () => document.querySelector<HTMLElement>("#sidebar-resizer")!;
   const width = () => sidebar().style.getPropertyValue("--sidebar-width");
   const stored = () => localStorage.getItem("misag.sidebarWidth");
-  /** A pointer event on the edge at `clientX` (jsdom has no PointerEvent, so a MouseEvent with the pointer type); the edge captures the pointer, so a drag's events all come to it. */
+  /** A pointer event on the edge at `clientX` (with the mouse's pointer id, the only one jsdom lets an element capture); the edge captures the pointer, so a drag's events all come to it. */
   const pointer = (type: string, clientX: number, init: MouseEventInit = {}) =>
-    resizer().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, ...init }));
+    resizer().dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, button: 0, clientX, ...init }));
   const key = (k: string) => {
     const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
     resizer().dispatchEvent(e);

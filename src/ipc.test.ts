@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import fixtures from "./ipc.fixtures.json";
 import type { Flow, Run } from "./flows";
 import type { Page, Past } from "./history";
+import type { Command, Plugin } from "./plugins";
 import type { Cleared, Started, TabTitle } from "./runController";
 
 /**
@@ -19,6 +20,9 @@ const FLOW: Record<keyof Flow, true> = { id: true, name: true, archived: true, c
 const PAGE: Record<keyof Page, true> = { sessions: true, more: true, unreadable: true };
 const PAST: Record<keyof Past, true> = { id: true, title: true, cwd: true, modified: true, pinned: true };
 
+const PLUGIN: Record<keyof Plugin, true> = { name: true, marketplace: true, version: true, commands: true };
+const COMMAND: Record<keyof Command, true> = { name: true, description: true, kind: true };
+
 const fields = (o: object) => Object.keys(o).sort();
 
 describe("the page's types mirror the values the backend sends", () => {
@@ -29,6 +33,8 @@ describe("the page's types mirror the values the backend sends", () => {
     ["TabTitle", fixtures.tabTitle, TAB_TITLE],
     ["Page", fixtures.page, PAGE],
     ["Past", fixtures.page.sessions[0], PAST],
+    ["Plugin", fixtures.plugin, PLUGIN],
+    ["Command", fixtures.plugin.commands[0], COMMAND],
   ])("%s", (_, value, mirror) => {
     expect(fields(value)).toEqual(fields(mirror));
   });

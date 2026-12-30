@@ -83,7 +83,6 @@ export interface RunControllerOptions<T extends RunTab> {
    * and not to a shell.
    */
   live(tab: T): Promise<boolean>;
-  /** Types into the tab's terminal. */
   /** Writes to the tab; rejects when the tab does not take it. */
   write(tab: T, data: Uint8Array): Promise<void> | void;
   /** The open flow editors, by flow id. */
@@ -108,6 +107,13 @@ export interface RunController<T extends RunTab> {
   poll(): Promise<void>;
   /** Shows the active tab's runs again, as the tab or page shown changed. */
   show(): void;
+  /** Sends the slash command `text` to Claude in the active tab; resolves to why it could not, or null. */
+  sendCommand(text: string): Promise<string | null>;
+  /**
+   * Clears the chat in the active tab and types `text` there without sending it, so
+   * the person can add to it; resolves to why it could not, or null.
+   */
+  draftInClearChat(text: string): Promise<string | null>;
   /** Forgets the closing tab's run until the next poll. */
   forgetTab(tab: T): void;
   /** Whether the tab's run waits for the person. */
@@ -177,14 +183,14 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
   }
 
   /**
-   * Types `text` into the tab as one paste and sends it, as if the person had. The
+   * Types `text` into the tab as one paste and, unless `send` is false, sends it, as if the person had. The
    * backend drops control characters from prompts, so the text cannot end the paste.
    * If Claude is busy (mid-turn, or in a menu), the paste lands there instead. Claude
    * is checked before the paste and again before the Enter: in a terminal tab it may
    * have been suspended or quit meanwhile, and the shell must not run a flow's text.
    * Resolves to whether it was sent; false if Claude had left, when it was not.
    */
-  function typePrompt(tab: T, text: string): Promise<boolean> {
+  function typePrompt(tab: T, text: string, send = true): Promise<boolean> {
     return withLock(tab, async () => {
       const left = () => {
         console.warn(`misag: Claude left ${opts.label(tab)} before its flow prompt was sent; it was not sent`);
@@ -201,6 +207,10 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
         await new Promise((resolve) => setTimeout(resolve, CLEAR_INPUT_MS));
       }
       await opts.write(tab, encoder.encode(`\x1b[200~${text}\x1b[201~`));
+      if (!send) {
+        dirtyTabs.add(tab.tabId);
+        return true;
+      }
       await new Promise((resolve) => setTimeout(resolve, PASTE_SUBMIT_MS));
       if (!(await opts.live(tab))) {
         // The paste may wait in the input of a Claude brought back (fg): cleared before the next prompt.
@@ -211,6 +221,46 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
       return true;
     });
   }
+
+  /**
+   * Runs `work`, which types a slash command, in the active tab with its keyboard
+   * locked, unless Claude there cannot take one now; resolves to why not, or null.
+   */
+  async function command(work: (tab: T) => Promise<string | null>): Promise<string | null> {
+    const tab = opts.active();
+    if (!tab) return "Open a Claude tab first.";
+    if (startingTabs.has(tab.tabId)) return `Something is already being typed into ${opts.label(tab)}.`;
+    startingTabs.add(tab.tabId);
+    try {
+      if (!(await opts.live(tab))) return "Select a Claude tab first (or a terminal tab running claude).";
+      await poll();
+      return await withLock(tab, async () => {
+        if (runs.some((r) => r.tabId === tab.tabId)) return `${opts.label(tab)} is running a flow; stop it first or use another tab.`;
+        if (opts.busy(tab)) return `Claude is working in ${opts.label(tab)}; try again when it is idle.`;
+        return work(tab);
+      });
+    } catch (err) {
+      console.error("misag: could not type a command", err);
+      return `Could not type into ${opts.label(tab)}: ${opts.errorText(err)}`;
+    } finally {
+      startingTabs.delete(tab.tabId);
+    }
+  }
+
+  const sendCommand = (text: string) => command(async (tab) => ((await typePrompt(tab, text)) ? null : notSent(tab)));
+
+  const draftInClearChat = (text: string) =>
+    command(async (tab) => {
+      // Claude reports a new session for the tab once it has cleared.
+      const session = async () => (await invoke<Record<string, string>>("claude_tab_sessions"))[tab.tabId];
+      const before = await session();
+      if (!(await typePrompt(tab, "/clear"))) return notSent(tab);
+      for (let waited = 0; waited < CLEAR_TIMEOUT_MS; waited += CLEAR_POLL_MS) {
+        await new Promise((resolve) => setTimeout(resolve, CLEAR_POLL_MS));
+        if ((await session()) !== before) return (await typePrompt(tab, text, false)) ? null : notSent(tab);
+      }
+      return `Claude did not clear the chat in ${opts.label(tab)} within ${CLEAR_TIMEOUT_MS / 1000} seconds, so the command was not typed.`;
+    });
 
   /** Why a prompt typed into `tab` was not sent, for the person. */
   const notSent = (tab: T) => `Claude left ${opts.label(tab)} before the prompt was sent, so it was not sent`;
@@ -477,6 +527,8 @@ export function createRunController<T extends RunTab>(opts: RunControllerOptions
   }
 
   return {
+    sendCommand,
+    draftInClearChat,
     start,
     stop,
     // The step the run was shown at goes along, so a pick that arrives after the run

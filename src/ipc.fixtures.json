@@ -31,6 +31,18 @@
     ],
     "unreadable": 0
   },
+  "plugin": {
+    "commands": [
+      {
+        "description": "Check it",
+        "kind": "skill",
+        "name": "review:check"
+      }
+    ],
+    "marketplace": "market",
+    "name": "review",
+    "version": "1.0.0"
+  },
   "run": {
     "briefing": false,
     "done": 1,

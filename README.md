@@ -10,6 +10,16 @@ A flow is not a pipeline of API calls like Langflow or n8n. It steers one real, 
 
 Without flows, misag is still a good home for your agents: a tab per agent, a workspace browser, and every conversation back where it left off after a restart.
 
+misag works with Claude Code only, for now. Nothing in its design ties it to Claude: tabs, flows and the sidebar talk to the agent through a launcher and hooks, so support for other coding agents can be added.
+
+## Flows, plugins, skills and workflows
+
+Claude Code can now do much of what flows do with its own plugins, skills and workflows, which the Plugins box lists. Flows may give way to them one day. Of the three, only skills are a portable format (`SKILL.md`, which other agents read too); plugins are Claude Code's packaging and workflows are scripts for its Workflow tool. To keep what you write usable with other agents:
+
+- Put the instructions in skills.
+- Let a plugin only package skills.
+- Let a workflow only order skills, with no prompt logic of its own.
+
 ## How a flow works
 
 You build a flow on a canvas from a few kinds of steps:
@@ -31,6 +41,7 @@ Flows export and import as JSON files. Claude can write them too: ask it in a mi
 - **Control over every Claude it starts.** Turn Claude's auto memory off and skip permission prompts for Claude tabs and for `claude` in terminal tabs alike, without touching your own Claude config.
 - **Tabs that remember Claude.** Claude tabs and terminal tabs reopen after a restart, and Claude comes back in the conversation it was last in, including after `/clear` and `/resume`. A `claude` started at a terminal tab's prompt is tracked too.
 - **See what Claude is doing.** A tab's icon spins while Claude works or waits on background tasks, a tab with a run waiting for you gets an orange dot, and when Claude finishes an optional sound plays and the tab's icon becomes a blue dot until you see it (unless it was in view: selected, not under a page, with misag focused).
+- **Plugins.** The Claude Code plugins you enabled, each opening to the slash commands, skills, agents and workflows it adds.
 - **Session history.** Every Claude conversation you have saved, in any folder: resume one in a new tab, and pin the ones you come back to.
 - **Workspace browser.** Browse a folder tree, and click a file or drag files in from your file manager to type their paths into the active tab.
 - Chrome-style tabs that follow your `cd`, Ctrl+clickable links, and one window at a time.

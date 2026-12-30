@@ -1,7 +1,7 @@
 //! User settings, edited on the settings tab and stored by `db` in the `settings`
 //! table. Mirrored by `Settings` in src/ipcTypes.ts.
 
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
+use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -17,7 +17,8 @@ fn default_font_size() -> u32 {
 }
 
 /// The sound played when Claude in a tab finishes its turn (a CHECK in the schema,
-/// see `db::schema`'s MIGRATIONS). The sounds themselves are made in src/sounds.ts.
+/// see `db::schema`'s MIGRATIONS). Their tones are in src/finishSounds.json, played
+/// by src/sounds.ts, or by `sound` on macOS.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum FinishSound {
@@ -51,8 +52,8 @@ impl FinishSound {
 }
 
 impl ToSql for FinishSound {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        self.as_str().to_sql()
+    fn to_sql(&self, a: Assign<'_>) -> rusqlite::Result<()> {
+        self.as_str().to_sql(a)
     }
 }
 

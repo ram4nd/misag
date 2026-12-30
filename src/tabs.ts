@@ -94,41 +94,28 @@ export interface Tabs {
   dispose(): void;
 }
 
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-
 /** The icons a tab can show, kept in its icon's `data-kind`. */
 type IconKind = "loader" | "finished" | "claude" | "terminal";
-/** The animation each loader runs, so a change to reduced motion can replace it. */
-const spins = new WeakMap<HTMLElement, Animation>();
 
 /**
- * Starts the loader in `mark` spinning (or, with reduced motion asked for, pulsing),
- * replacing the animation it had. With the Web Animations API rather than a CSS
- * animation: WebKit restarts a CSS animation on style changes, such as Claude
- * retitling the tab on every spinner frame, so the loader froze in place on macOS.
- * It starts from the document timeline's zero, so a loader built anew carries on
- * where the last left off. Without the API the loader stays still.
+ * Starts the loader in `mark` spinning, one spoke at a time, so it repaints 8 times a
+ * second rather than on every frame (lighter over a remote desktop). It spins with
+ * reduced motion asked for too: it is small, and the sign that Claude is working.
+ * With the Web Animations API rather than a CSS animation: WebKit restarts a CSS
+ * animation on style changes, such as Claude retitling the tab on every spinner
+ * frame, so the loader froze in place on macOS. It starts from the document
+ * timeline's zero, so a loader built anew carries on where the last left off.
+ * Without the API the loader stays still.
  */
 function spin(mark: HTMLElement) {
   if (!mark.animate) return;
-  spins.get(mark)?.cancel();
-  const reduce = window.matchMedia?.(REDUCED_MOTION).matches ?? false;
-  const animation = reduce
-    ? mark.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: 1600, easing: "ease-in-out", iterations: Infinity, direction: "alternate" })
-    : mark.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 1000, iterations: Infinity });
+  const animation = mark.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 1000, easing: "steps(8)", iterations: Infinity });
   animation.startTime = 0;
-  spins.set(mark, animation);
 }
 
 /** The terminal tabs: their processes, the tab bar, and which one is shown. */
 export function createTabs(opts: TabsOptions): Tabs {
   const { signal, bar, notices, runs, pages } = opts;
-  // A CSS media rule would follow the setting by itself; the loaders' animations are told.
-  window.matchMedia?.(REDUCED_MOTION).addEventListener?.(
-    "change",
-    () => bar.querySelectorAll<HTMLElement>('.icon[data-kind="loader"]').forEach(spin),
-    { signal },
-  );
   // The shown tab is seen once the window comes back.
   window.addEventListener("focus", () => seeActive(), { signal });
   const sessions: Session[] = [];
@@ -637,7 +624,7 @@ export function createTabs(opts: TabsOptions): Tabs {
     const kind = iconKind(s);
     mark.dataset.kind = kind;
     if (kind === "loader") {
-      mark.append(icon("loader-circle"));
+      mark.append(icon("loader"));
       spin(mark);
     } else if (kind === "finished") {
       const dot = document.createElement("span");

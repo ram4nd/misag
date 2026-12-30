@@ -10,7 +10,7 @@ const setWindowWidth = (px: number) => Object.defineProperty(window, "innerWidth
 /** Gives the editor's workspace a laid-out width (jsdom lays nothing out). */
 const setWorkspaceWidth = (px: number) => Object.defineProperty(workspace, "clientWidth", { value: px, configurable: true });
 const pointer = (type: string, clientX: number) =>
-  handle.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX }));
+  handle.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, button: 0, clientX }));
 
 beforeEach(async () => {
   localStorage.clear();

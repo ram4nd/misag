@@ -6,9 +6,9 @@ let handle: HTMLElement;
 let shown: number | null;
 let room: number;
 
-/** A pointer event at `clientX` (jsdom has no PointerEvent, so a MouseEvent with the pointer type). */
+/** A pointer event at `clientX` (with the mouse's pointer id, the only one jsdom lets an element capture). */
 const pointer = (type: string, clientX: number, init: MouseEventInit = {}) =>
-  handle.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, ...init }));
+  handle.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, button: 0, clientX, ...init }));
 const key = (k: string) => {
   const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
   handle.dispatchEvent(e);

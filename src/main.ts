@@ -7,6 +7,7 @@ import { createTree, type Listing } from "./tree";
 import { createFlows } from "./flows";
 import { createRunController } from "./runController";
 import { createHistory, type Page as HistoryPage, type Past } from "./history";
+import { createPlugins, type Plugin } from "./plugins";
 import { primeAudio } from "./sounds";
 import { setupToolboxes } from "./toolbox";
 import { errorText, type StoreReport } from "./ipcTypes";
@@ -303,6 +304,20 @@ function build(lifetime: AbortController): () => void {
   flowsBox.querySelector<HTMLButtonElement>(".configure")!.onclick = () => pageTabs.open("flows");
   // A failure is already shown in the Flows box.
   flows.reload().catch((err) => console.error("misag: could not read the flows at startup", err));
+
+  const pluginsBox = $<HTMLElement>("#plugins-box");
+  createPlugins({
+    box: pluginsBox,
+    list: () => invoke<Plugin[]>("claude_plugins"),
+    errorText,
+    onPick: async (text) => {
+      const tab = tabs.active();
+      // Shown and focused at once, over any page, so the person sees the chat clear and can type on.
+      if (tab) tabs.activate(tab);
+      return runs.draftInClearChat(text);
+    },
+    onRefresh: () => runs.sendCommand("/reload-plugins"),
+  });
 
   const historyBox = $<HTMLElement>("#history-box");
   /** Whether the Session history box can be seen: open, with the sidebar shown, in a visible window. */

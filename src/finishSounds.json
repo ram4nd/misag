@@ -1,0 +1,15 @@
+{
+  "quiet": 0.0001,
+  "attack": 0.01,
+  "sounds": {
+    "chime": [
+      { "freq": 880, "at": 0, "length": 0.5, "gain": 0.25 },
+      { "freq": 1318.5, "at": 0.12, "length": 0.7, "gain": 0.2 }
+    ],
+    "bell": [
+      { "freq": 660, "at": 0, "length": 1.2, "gain": 0.25 },
+      { "freq": 1650, "at": 0, "length": 0.6, "gain": 0.08 }
+    ],
+    "pop": [{ "freq": 520, "at": 0, "length": 0.12, "gain": 0.3, "wave": "triangle" }]
+  }
+}
